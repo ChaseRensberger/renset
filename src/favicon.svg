@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <style>
+    @media (prefers-color-scheme: dark) {
+      rect { fill: #090909; }
+      path { stroke: #ff5a1f; }
+    }
+  </style>
+  <rect width="180" height="180" rx="32" fill="#f7f1e3"/>
+  <path d="M0 24V0H9Q15 0 15 6T9 12H0M8 12L16 24" transform="translate(58 42) scale(4)" fill="none" stroke="#24251f" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -381,15 +381,12 @@ export default function Home() {
         <Characters />
       </main>
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t py-4 text-muted-foreground">
-        <span>
-          Renset by{" "}
-          <a
-            href="https://rensberger.xyz/"
-            className="inline-flex min-h-11 items-center text-link underline underline-offset-4"
-          >
-            Rensberger
-          </a>
-        </span>
+        <a
+          href="https://rensberger.xyz/"
+          className="inline-flex min-h-11 items-center text-link underline underline-offset-4"
+        >
+          Rensberger
+        </a>
         <a
           className={buttonVariants({ variant: "link", className: "pointer-coarse:min-h-11" })}
           href="#root"
