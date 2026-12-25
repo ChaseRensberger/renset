@@ -19,6 +19,7 @@ files.push(
   "public/fonts/Renset.zip",
   "public/fonts/RensetMono.zip",
   "public/fonts/RensetMonoNerd.zip",
+  "public/fonts/RensetWeb.zip",
   "public/fonts/openmono-OFL.txt",
   "public/fonts/NERD-FONTS.md",
   "public/fonts/figtree-OFL.txt",

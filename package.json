@@ -8,10 +8,9 @@
   },
   "scripts": {
     "predev": "bun run ensure-fonts",
-    "prebuild": "bun run ensure-fonts",
     "ensure-fonts": "bun ensure-fonts.js",
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && bun site-fonts.js",
     "release:snapshot": "bun run ensure-fonts && bun run verify:fonts && goreleaser release --snapshot --clean && cd public/fonts && sha256sum -c ../../.goreleaser/checksums.txt",
     "lint": "oxlint . --deny-warnings",
     "format": "oxfmt --write .",
@@ -34,6 +33,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6",
+    "fflate": "^0.8.4",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
     "tailwindcss": "^4.3.3"

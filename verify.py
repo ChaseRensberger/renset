@@ -128,16 +128,21 @@ def verify_pair(desktop, web):
 def packages(outputs):
     release = Path("release")
     require(len(set(outputs)) == len(outputs) == 68, "Incomplete font family")
-    for name in ("Renset", "RensetMono", "RensetMonoNerd"):
+    for name in ("Renset", "RensetMono", "RensetMonoNerd", "RensetWeb"):
         entries = [release / "figtree-OFL.txt", release / "openmono-OFL.txt"]
-        if name == "Renset":
+        if name in ("Renset", "RensetWeb"):
             entries.append(release / "sourceserif4-OFL.txt")
         if name != "RensetMono":
             entries.append(release / "NERD-FONTS.md")
             notices = Path("sources/OpenMonoNerd-1.002/licenses")
             entries.extend(release / "licenses" / p.name for p in notices.glob("*.txt"))
-        prefix = name if name == "Renset" else name + "-"
-        entries.extend(p for p in outputs if p.name.startswith(prefix))
+        if name == "RensetWeb":
+            web = [p for p in outputs if p.suffix == ".woff2"]
+            require(len(web) == 20, "Expected 20 web fonts")
+            entries.extend(web)
+        else:
+            prefix = name if name == "Renset" else name + "-"
+            entries.extend(p for p in outputs if p.name.startswith(prefix))
         yield Path("public/fonts") / (name + ".zip"), sorted(entries)
 
 
@@ -160,4 +165,4 @@ if __name__ == "__main__":
             verify_font(path)
     for path, entries in packages(files + list((release / "web").glob("Renset*.woff2"))):
         verify_archive(path, entries)
-    print("Verified 48 TTF, 20 WOFF2 and 3 ZIP files")
+    print("Verified 48 TTF, 20 WOFF2 and 4 ZIP files")

@@ -28,7 +28,6 @@ jobs:
       - run: bun test
         env:
           CHROME: /usr/bin/google-chrome
-      - run: bun run build
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: v2.20.7
@@ -36,6 +35,9 @@ jobs:
       - name: Verify release checksums
         working-directory: public/fonts
         run: sha256sum --strict -c ../../.goreleaser/checksums.txt
+      - run: bun run build
+        env:
+          RENSET_LOCAL_RELEASE: "1"
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag'
         with:
@@ -44,6 +46,7 @@ jobs:
             public/fonts/Renset.zip
             public/fonts/RensetMono.zip
             public/fonts/RensetMonoNerd.zip
+            public/fonts/RensetWeb.zip
             .goreleaser/checksums.txt
           include-hidden-files: true
           if-no-files-found: error
@@ -66,7 +69,7 @@ jobs:
       - name: Check verified archives
         working-directory: public/fonts
         run: |
-          sha256sum Renset.zip RensetMono.zip RensetMonoNerd.zip > "$RUNNER_TEMP/expected.txt"
+          sha256sum Renset.zip RensetMono.zip RensetMonoNerd.zip RensetWeb.zip > "$RUNNER_TEMP/expected.txt"
           diff -u "$RUNNER_TEMP/expected.txt" ../../.goreleaser/checksums.txt
       - uses: goreleaser/goreleaser-action@v6
         with:

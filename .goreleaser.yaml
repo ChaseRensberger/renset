@@ -12,6 +12,7 @@ checksum:
     - glob: public/fonts/Renset.zip
     - glob: public/fonts/RensetMono.zip
     - glob: public/fonts/RensetMonoNerd.zip
+    - glob: public/fonts/RensetWeb.zip
 
 changelog:
   use: git
