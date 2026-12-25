@@ -74,6 +74,9 @@ def verify_font(path):
     result = ots.sanitize(str(path), capture_output=True)
     require(result.returncode == 0, f"{path}: {result.stderr.decode()}")
     font = TTFont(path, checkChecksums=2)
+    family = families[path.stem.split("-")[0]]
+    require(font["name"].getDebugName(10) == f"Renset {family} by Rensberger.",
+            f"{path}: unexpected description")
     require(font["name"].getDebugName(5) == f"Version {version}" and
             font["name"].getDebugName(3).startswith(version + ";") and
             font["head"].fontRevision == revision,
@@ -125,33 +128,62 @@ def verify_pair(desktop, web):
     return font
 
 
+families = {"RensetSans": "Sans", "RensetSerif": "Serif", "RensetMono": "Mono",
+            "RensetMonoNerd": "Mono Nerd"}
+icons = {file.name: f"Icons/{i:02}.txt" for i, file in
+         enumerate(sorted(Path("sources/OpenMonoNerd-1.002/licenses").glob("*.txt")), 1)}
+
+
+def archive_bytes(file):
+    if file.name == "NERD-FONTS.md":
+        text = file.read_text()
+        text = "# Renset Mono Nerd icon notices\n\n" + text[text.index("- Patcher:"):]
+        text = text.replace("OpenMono Nerd", "the source font").replace("`licenses`", "`Icons`")
+        for original, target in icons.items():
+            require(f"`licenses/{original}`" in text, f"Missing icon notice: {original}")
+            text = text.replace(f"`licenses/{original}`", f"`{target}`")
+        return text.encode()
+    if file.name == "nerd-fonts.txt":
+        return file.read_bytes().replace(b"made OpenMono Nerd's icons", b"made these icons")
+    return file.read_bytes()
+
+
 def packages(outputs):
     release = Path("release")
     require(len(set(outputs)) == len(outputs) == 68, "Incomplete font family")
     for name in ("Renset", "RensetMono", "RensetMonoNerd", "RensetWeb"):
-        entries = [release / "figtree-OFL.txt", release / "openmono-OFL.txt"]
+        licenses = f"{name}/Licenses"
+        entries = {
+            f"{licenses}/Sans-OFL.txt": release / "figtree-OFL.txt",
+            f"{licenses}/Mono-OFL.txt": release / "openmono-OFL.txt",
+        }
         if name in ("Renset", "RensetWeb"):
-            entries.append(release / "sourceserif4-OFL.txt")
+            entries[f"{licenses}/Serif-OFL.txt"] = release / "sourceserif4-OFL.txt"
         if name != "RensetMono":
-            entries.append(release / "NERD-FONTS.md")
-            notices = Path("sources/OpenMonoNerd-1.002/licenses")
-            entries.extend(release / "licenses" / p.name for p in notices.glob("*.txt"))
-        if name == "RensetWeb":
-            web = [p for p in outputs if p.suffix == ".woff2"]
-            require(len(web) == 20, "Expected 20 web fonts")
-            entries.extend(web)
-        else:
-            prefix = name if name == "Renset" else name + "-"
-            entries.extend(p for p in outputs if p.name.startswith(prefix))
-        yield Path("public/fonts") / (name + ".zip"), sorted(entries)
+            entries[f"{licenses}/Icons.md"] = release / "NERD-FONTS.md"
+            for original, target in icons.items():
+                entries[f"{licenses}/{target}"] = release / "licenses" / original
+        for font in outputs:
+            key = font.stem.split("-")[0]
+            family = families[key]
+            folder = font.parent.name.capitalize()
+            if name == "Renset":
+                folder = f"{family}/{folder}"
+            elif name == "RensetWeb":
+                if font.suffix != ".woff2":
+                    continue
+                folder = family
+            elif name != key:
+                continue
+            entries[f"{name}/{folder}/{font.name}"] = font
+        yield Path("public/fonts") / (name + ".zip"), entries
 
 
 def verify_archive(path, files):
     with ZipFile(path) as bundle:
-        expected = {path.stem + "/" + f.relative_to("release").as_posix(): f for f in files}
-        require(sorted(bundle.namelist()) == sorted(expected), f"{path}: unexpected contents")
-        for name, source in expected.items():
-            require(bundle.read(name) == source.read_bytes(), f"{path}: stale {name}")
+        require(sorted(bundle.namelist()) == sorted(files), f"{path}: unexpected contents")
+        for name, source in files.items():
+            require(bundle.read(name) == archive_bytes(source), f"{path}: stale {name}")
 
 
 if __name__ == "__main__":

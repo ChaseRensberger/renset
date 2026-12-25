@@ -15,7 +15,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.varLib.instancer import instantiateVariableFont
 import uharfbuzz as hb
-from verify import packages, require, verify_archive, verify_font, verify_pair, version, revision, tag
+from verify import archive_bytes, packages, require, verify_archive, verify_font, verify_pair, version, revision, tag
 
 vendor = "Rens"
 sources = sorted(p for p in Path("sources").rglob("*") if p.suffix in (".ttf", ".woff2"))
@@ -97,13 +97,13 @@ def sync_metrics(font):
     font["OS/2"].recalcAvgCharWidth(font)
 
 
-def identify(font, family, origin):
+def identify(font, family):
     font["head"].fontRevision = revision
     font["OS/2"].achVendID = vendor
     names = font["name"]
     names.removeNames(nameID=11)
     for key, value in {3: f"{version};{vendor};{names.getDebugName(6)}", 5: f"Version {version}",
-                       8: "Rensberger", 10: f"{family} by Rensberger, adapted from {origin}."}.items():
+                       8: "Rensberger", 10: f"{family} by Rensberger."}.items():
         names.removeNames(nameID=key)
         names.setName(value, key, 3, 1, 0x409)
 
@@ -384,7 +384,7 @@ def build(path):
     for record in font["name"].names:
         if record.nameID in (1, 3, 4, 6, 16, 25) or record.nameID > 255:
             record.string = record.toUnicode().replace("Source Serif 4", family).replace("SourceSerif4", "RensetSerif").replace("Figtree", "RensetSans" if record.nameID in (6, 25) or record.nameID > 255 else family)
-    identify(font, family, "Source Serif 4" if serif else "Figtree")
+    identify(font, family)
     for instance in font["fvar"].instances:
         if all(instance.coordinates[a.axisTag] == a.defaultValue for a in font["fvar"].axes):
             instance.postscriptNameID = 6
@@ -479,7 +479,7 @@ def build_mono(path, base=None):
     family = "Renset Mono Nerd" if nerd else "Renset Mono"
     ps = static_name(font, family, font["OS/2"].usWeightClass, "Italic" in style)
     require(ps.endswith("-" + style), f"{path}: incorrect style")
-    identify(font, family, "OpenMono 1.002 and Renset Sans")
+    identify(font, family)
     os = font["OS/2"]
     weight = dict(value=os.usWeightClass, name=style.removesuffix("Italic") or "Regular")
     if os.usWeightClass == 400:
@@ -538,10 +538,10 @@ for source in sorted((plain / "woff2").glob("*.woff2")):
 
 for archive, entries in packages(outputs):
     with ZipFile(archive.with_suffix(".tmp"), "w") as bundle:
-        for file in entries:
-            info = ZipInfo(archive.stem + "/" + file.relative_to(release).as_posix())
+        for name, file in sorted(entries.items()):
+            info = ZipInfo(name)
             info.external_attr = 0o100644 << 16
-            bundle.writestr(info, file.read_bytes(), compress_type=ZIP_DEFLATED)
+            bundle.writestr(info, archive_bytes(file), compress_type=ZIP_DEFLATED)
     archive.with_suffix(".tmp").replace(archive)
     verify_archive(archive, entries)
 

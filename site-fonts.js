@@ -27,25 +27,25 @@ export async function siteFonts(read = load) {
   const bytes = await read(name);
   if (Bun.SHA256.hash(bytes, "hex") !== checksum) throw new Error(`Checksum mismatch for ${name}`);
 
-  const expected = fonts
-    .filter(({ family }) => family.startsWith("Renset"))
-    .map(({ file }) => file);
+  const expected = new Set(
+    fonts.filter(({ family }) => family.startsWith("Renset")).map(({ file }) => file),
+  );
   const files = unzipSync(bytes, {
-    filter: ({ name }) =>
-      name.startsWith(`${archive}/web/`) || name.endsWith(".txt") || name.endsWith(".md"),
+    filter: ({ name }) => name.startsWith(`${archive}/`) && /\.(woff2|txt|md)$/.test(name),
   });
   const assets = new Map();
-  for (const file of expected) {
-    const data = files[`${archive}/web/${file}`];
-    if (!data || new TextDecoder().decode(data.subarray(0, 4)) !== "wOF2")
-      throw new Error(`Missing or invalid ${file}`);
-    assets.set(file, data);
-  }
   for (const [path, data] of Object.entries(files)) {
-    const file = path.slice(archive.length + 1);
-    if (path.startsWith(`${archive}/`) && /^(?:licenses\/)?[\w.-]+\.(txt|md)$/.test(file))
+    const relative = path.slice(archive.length + 1);
+    const file = relative.split("/").at(-1);
+    if (expected.has(file)) {
+      if (assets.has(file) || new TextDecoder().decode(data.subarray(0, 4)) !== "wOF2")
+        throw new Error(`Duplicate or invalid ${file}`);
       assets.set(file, data);
+    } else if (/^(?:Licenses\/(?:Icons\/)?|licenses\/)?[\w.-]+\.(txt|md)$/.test(relative)) {
+      assets.set(relative, data);
+    }
   }
+  for (const file of expected) if (!assets.has(file)) throw new Error(`Missing ${file}`);
   return assets;
 }
 

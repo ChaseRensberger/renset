@@ -4,15 +4,23 @@ import { strToU8, zipSync } from "fflate";
 import { fonts } from "./src/fonts.js";
 import { siteFonts } from "./site-fonts.js";
 
-for (const archive of ["Renset", "RensetWeb"]) {
-  test(`install only web fonts and notices from ${archive}.zip`, async () => {
+for (const [archive, layout] of [
+  ["Renset", "legacy"],
+  ["Renset", "full"],
+  ["RensetWeb", "web"],
+]) {
+  test(`install only web fonts and notices from ${layout} ${archive}.zip`, async () => {
+    const notice = layout === "legacy" ? "licenses/icons.txt" : "Licenses/Icons/01.txt";
     const entries = {
-      [`${archive}/licenses/icons.txt`]: strToU8("credits"),
+      [`${archive}/${notice}`]: strToU8("credits"),
       [`${archive}/static/Other.ttf`]: strToU8("desktop"),
       [`${archive}/../outside.txt`]: strToU8("outside"),
     };
     for (const { family, file } of fonts) {
-      if (family.startsWith("Renset")) entries[`${archive}/web/${file}`] = strToU8("wOF2");
+      if (!family.startsWith("Renset")) continue;
+      const group = family.slice(6).replace("MonoNerd", "Mono Nerd");
+      const folder = layout === "legacy" ? "web" : layout === "full" ? `${group}/Web` : group;
+      entries[`${archive}/${folder}/${file}`] = strToU8("wOF2");
     }
     const zip = zipSync(entries);
     const manifest = strToU8(
@@ -24,7 +32,7 @@ for (const archive of ["Renset", "RensetWeb"]) {
       return zip;
     });
     assert.equal(assets.size, 21);
-    assert.ok(assets.has("licenses/icons.txt"));
+    assert.ok(assets.has(notice));
   });
 }
 
