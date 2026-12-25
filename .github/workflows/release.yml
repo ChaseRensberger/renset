@@ -1,0 +1,84 @@
+name: Verify and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run format:check
+      - run: bun run fonts
+      - run: bun run verify:fonts
+      - run: bun test
+        env:
+          CHROME: /usr/bin/google-chrome
+      - run: bun run build
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: v2.20.7
+          args: release --snapshot --clean
+      - name: Verify release checksums
+        working-directory: public/fonts
+        run: sha256sum --strict -c ../../.goreleaser/checksums.txt
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: fonts
+          path: |
+            public/fonts/Renset.zip
+            public/fonts/RensetMono.zip
+            public/fonts/RensetMonoNerd.zip
+            .goreleaser/checksums.txt
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: fonts
+      - name: Check verified archives
+        working-directory: public/fonts
+        run: |
+          sha256sum Renset.zip RensetMono.zip RensetMonoNerd.zip > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" ../../.goreleaser/checksums.txt
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: v2.20.7
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify published downloads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/downloads" --pattern 'Renset*.zip' --pattern checksums.txt
+          cd "$RUNNER_TEMP/downloads"
+          cmp checksums.txt "$RUNNER_TEMP/expected.txt"
+          sha256sum --strict -c checksums.txt

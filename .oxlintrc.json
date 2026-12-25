@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "jsx-a11y"],
+  "env": { "browser": true, "node": true },
+  "ignorePatterns": ["dist/**", ".venv/**", ".archive/**", "release/**"],
+  "overrides": [
+    {
+      "files": ["src/components/core/{button,toggle}.tsx"],
+      "rules": {
+        "react/only-export-components": [
+          "error",
+          { "allowExportNames": ["buttonVariants", "toggleVariants"] }
+        ]
+      }
+    },
+    {
+      "files": ["src/components/core/typography.tsx"],
+      "rules": { "jsx-a11y/heading-has-content": "off" }
+    }
+  ],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/only-export-components": ["error", { "allowConstantExport": true }]
+  }
+}

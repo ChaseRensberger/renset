@@ -1,0 +1,178 @@
+import { test } from "bun:test";
+import { fonts } from "./src/fonts.js";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+import assert from "node:assert/strict";
+
+test("Renset single-page specimen, downloads, typography and reading", async () => {
+  await import("./ensure-fonts.js");
+  const server = await createServer({
+    cacheDir: "node_modules/.vite-test",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  await server.listen();
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME || "/usr/bin/chromium",
+  });
+  try {
+    const page = await browser.newPage();
+    let tag = null;
+    await page.route(
+      "https://api.github.com/repos/ChaseRensberger/renset/releases/latest",
+      (route) => route.fulfill(tag ? { json: { tag_name: tag } } : { status: 404 }),
+    );
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(server.resolvedUrls.local[0]);
+    const click = (name) => page.getByRole("button", { name, exact: true }).click();
+    await page
+      .getByRole("region", { name: "Type specimen" })
+      .getByRole("button", { name: "Sans" })
+      .click();
+    assert.equal(await page.locator("h1 text").getAttribute("font-family"), "RensetSans");
+    assert.match(
+      await page.locator("body").evaluate((el) => getComputedStyle(el).fontFamily),
+      /OpenMono/,
+    );
+    assert.equal(await page.getByText("Compare").count(), 0);
+    assert.equal(await page.getByText("FAQ").count(), 0);
+    assert.equal(
+      await page.getByRole("link", { name: "Latest release" }).getAttribute("href"),
+      "https://github.com/ChaseRensberger/renset/releases/latest",
+    );
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name: "Download Renset" }).click(),
+    ]);
+    assert.equal(download.suggestedFilename(), "Renset.zip");
+    assert.equal(await download.failure(), null);
+    const tester = page.getByLabel("Try Renset");
+    await tester.fill("Renset 0123");
+    await click("Italic");
+    await page.getByRole("slider", { name: "Weight" }).press("End");
+    assert.equal(await tester.evaluate((el) => getComputedStyle(el).fontWeight), "900");
+    assert.equal(await tester.evaluate((el) => getComputedStyle(el).fontStyle), "italic");
+    await click("Reset tester");
+    await page
+      .getByRole("region", { name: "Try it" })
+      .getByRole("button", { name: "Nerd" })
+      .click();
+    assert.ok((await tester.inputValue()).includes("\uf126"));
+    await page.getByRole("slider", { name: "Weight" }).press("End");
+    assert.equal(await tester.evaluate((el) => getComputedStyle(el).fontWeight), "700");
+    await click("Icons");
+    assert.ok(await page.getByText("U+F07B").isVisible());
+    await click("Numbers");
+    await click("7");
+    assert.ok(await page.getByText("U+0037").isVisible());
+    assert.match(await page.locator("article").textContent(), /^Lorem ipsum/);
+    await page.evaluate(
+      async (references) => {
+        for (const { family, file, weight, style } of references)
+          document.fonts.add(new FontFace(family, `url(/fonts/${file})`, { weight, style }));
+        await Promise.all([...document.fonts].map((face) => face.load()));
+      },
+      fonts.filter(({ family }) => ["BaseSans", "BaseSerif"].includes(family)),
+    );
+    assert.equal(
+      await page.evaluate(
+        () => [...document.fonts].filter((f) => f.family.startsWith("Renset")).length,
+      ),
+      20,
+    );
+    assert.ok(
+      await page.evaluate(() => {
+        const ctx = document.createElement("canvas").getContext("2d");
+        return ["RensetMono", "RensetMonoNerd"].every((name) => {
+          ctx.font = `100px ${name}`;
+          return [...("giW0" + (name.endsWith("Nerd") ? "\uf126\ue0b0" : ""))].every(
+            (c) => Math.abs(ctx.measureText(c).width - 60) < 0.1,
+          );
+        });
+      }),
+    );
+    const proportions = await page.evaluate(() => {
+      const ctx = document.createElement("canvas").getContext("2d");
+      const widths = [];
+      for (const family of ["Sans", "Serif"]) {
+        for (const style of ["normal", "italic"]) {
+          for (const weight of [300, 400, 700, 900]) {
+            for (const size of [20, 64]) {
+              const measure = (source) => {
+                ctx.font = `${style} ${weight} ${size}px ${source}${family}`;
+                return ctx.measureText("The movement of human attention").width;
+              };
+              widths.push({
+                family,
+                size,
+                style,
+                weight,
+                ratio: measure("Renset") / measure("Base"),
+              });
+            }
+          }
+        }
+      }
+      return widths;
+    });
+    for (const sample of proportions) {
+      const display = sample.family === "Serif" && sample.size === 64;
+      const [min, max] = display ? [1.09, 1.16] : [1.04, 1.08];
+      assert.ok(sample.ratio > min && sample.ratio < max, JSON.stringify(sample));
+    }
+    const pdf = await page.pdf({ format: "A4" });
+    assert.ok(pdf.includes("RensetSerif") && pdf.includes("RensetSans"));
+    await page.locator("#reading").getByRole("button", { name: "Sans" }).click();
+    await page.getByRole("slider", { name: "Reading size" }).press("End");
+    await page.getByRole("slider", { name: "Line height" }).press("End");
+    assert.equal(
+      await page.locator("article").evaluate((el) => getComputedStyle(el).lineHeight),
+      "56px",
+    );
+    assert.equal(
+      await page.locator("article").evaluate((el) => getComputedStyle(el).fontFamily),
+      "RensetSans",
+    );
+    const scheme = () =>
+      page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+    await page.emulateMedia({ colorScheme: "dark" });
+    assert.equal(await scheme(), "dark");
+    await page.evaluate(() => localStorage.setItem("renset.mode", "light"));
+    for (tag of ["v0.1.0", "v0.1.1"]) {
+      await page.reload();
+      const releases = "https://github.com/ChaseRensberger/renset/releases";
+      assert.equal(
+        await page.getByRole("link", { name: tag }).getAttribute("href"),
+        `${releases}/tag/${tag}`,
+      );
+      assert.deepEqual(
+        await page.locator("a[download]").evaluateAll((links) => links.map((link) => link.href)),
+        ["Renset", "RensetMono", "RensetMonoNerd"].map(
+          (name) => `${releases}/download/${tag}/${name}.zip`,
+        ),
+      );
+    }
+    assert.equal(await scheme(), "dark");
+    assert.equal(
+      await page.getByRole("link", { name: "GitHub" }).getAttribute("href"),
+      "https://github.com/ChaseRensberger/renset",
+    );
+    assert.equal(await page.locator('a[href="https://rensberger.xyz/"]').count(), 2);
+    for (const mode of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: mode });
+      assert.equal(await scheme(), mode);
+      for (const width of [320, 390, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 820 });
+        assert.equal(
+          await page.evaluate(() => document.body.scrollWidth),
+          width,
+          `${mode} at ${width}`,
+        );
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+}, 600000);

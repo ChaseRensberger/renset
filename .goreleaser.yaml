@@ -1,0 +1,25 @@
+version: 2
+project_name: renset
+dist: .goreleaser
+
+builds:
+  - skip: true
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+  extra_files: &fonts
+    - glob: public/fonts/Renset.zip
+    - glob: public/fonts/RensetMono.zip
+    - glob: public/fonts/RensetMonoNerd.zip
+
+changelog:
+  use: git
+  sort: asc
+
+release:
+  github:
+    owner: ChaseRensberger
+    name: renset
+  prerelease: auto
+  extra_files: *fonts

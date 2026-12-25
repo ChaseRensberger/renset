@@ -1,0 +1,54 @@
+:root {
+  color-scheme: light;
+  --background: light-dark(oklch(0.959025 0.01961 87.5134), oklch(0.139791 0 0));
+  --foreground: light-dark(oklch(0.261264 0.010985 114.8458), oklch(0.959025 0.01961 87.5134));
+  --card: light-dark(oklch(0.959025 0.01961 87.5134), oklch(0.177638 0 0));
+  --card-foreground: light-dark(oklch(0.261264 0.010985 114.8458), oklch(0.959025 0.01961 87.5134));
+  --popover: light-dark(oklch(0.986233 0.01422 84.5826), oklch(0.204627 0 0));
+  --popover-foreground: light-dark(
+    oklch(0.261264 0.010985 114.8458),
+    oklch(0.959025 0.01961 87.5134)
+  );
+  --primary: oklch(0.682353 0.210764 37.6975);
+  --primary-hover: oklch(0.713303 0.185266 39.3842);
+  --primary-foreground: oklch(0.261264 0.010985 114.8458);
+  --secondary: light-dark(oklch(0.902603 0.023163 84.5929), oklch(0.28094 0 0));
+  --secondary-foreground: light-dark(
+    oklch(0.261264 0.010985 114.8458),
+    oklch(0.959025 0.01961 87.5134)
+  );
+  --muted: light-dark(oklch(0.920853 0.023053 84.5927), oklch(0.204627 0 0));
+  --muted-foreground: light-dark(
+    oklch(0.490991 0.012524 101.0371),
+    oklch(0.732735 0.014173 102.1021)
+  );
+  --accent: light-dark(oklch(0.914722 0.030002 62.5689), oklch(0.277162 0.038387 45.1585));
+  --accent-foreground: light-dark(
+    oklch(0.261264 0.010985 114.8458),
+    oklch(0.959025 0.01961 87.5134)
+  );
+  --link: light-dark(oklch(0.483881 0.154391 37.158), oklch(0.770285 0.140178 39.5593));
+  --destructive: light-dark(oklch(0.488769 0.16072 30.2611), oklch(0.776663 0.130928 27.2504));
+  --success: light-dark(oklch(0.444087 0.083014 155.1162), oklch(0.779022 0.094067 153.389));
+  --warning: light-dark(oklch(0.465222 0.098147 74.9914), oklch(0.83414 0.11781 81.883));
+  --border: light-dark(oklch(0.81869 0.017828 84.5909), oklch(0.373924 0.006687 106.7186));
+  --input: light-dark(oklch(0.619385 0.016559 94.3075), oklch(0.566799 0.012038 106.7776));
+  --ring: light-dark(oklch(0.483881 0.154391 37.158), oklch(0.770285 0.140178 39.5593));
+  --overlay: light-dark(oklch(0.139791 0 0 / 0.45), oklch(0 0 0 / 0.65));
+  --radius: 0.2rem;
+  --overlay-shadow:
+    0 4px 16px oklch(0.261264 0.010985 114.8458 / 0.1),
+    0 1px 3px oklch(0.261264 0.010985 114.8458 / 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) {
+    color-scheme: dark;
+    --overlay-shadow: 0 4px 16px oklch(0 0 0 / 0.35), 0 1px 3px oklch(0 0 0 / 0.25);
+  }
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --overlay-shadow: 0 4px 16px oklch(0 0 0 / 0.35), 0 1px 3px oklch(0 0 0 / 0.25);
+}
