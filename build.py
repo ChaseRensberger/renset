@@ -9,7 +9,8 @@ from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables._g_l_y_f import USE_MY_METRICS
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 from fontTools.ttLib.tables.ttProgram import Program
-from fontTools.otlLib.builder import buildStatTable
+from fontTools.otlLib.builder import buildLookup, buildPairPosGlyphs, buildStatTable, buildValue
+from fontTools.varLib.builder import buildVarData, buildVarDevTable
 from fontTools.ttLib.ttVisitor import TTVisitor
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.transformPen import TransformPen
@@ -150,12 +151,11 @@ def reshape(font, name, draw):
         variation.calcInferredDeltas(coords, glyph.endPtsOfContours)
         master = [(x + dx, y + dy) for (x, y), (dx, dy) in zip(original, variation.coordinates)]
         draw(master)
-        variation.coordinates[:-4] = [(x - a, y - b) for (x, y), (a, b) in zip(master, glyph.coordinates)]
+        variation.coordinates[:-4] = [(round(x - a), round(y - b)) for (x, y), (a, b) in zip(master, glyph.coordinates)]
 
 
 def level_t(font, serif, italic):
-    def draw(points):
-        offset = 13 if serif and len(points) > 33 else 0
+    def draw(points, offset):
         p = list(points)[offset:]
         if not serif:
             top, bottom = 17, 0
@@ -184,9 +184,17 @@ def level_t(font, serif, italic):
         for i, point in enumerate(p):
             points[offset + i] = point
 
-    for name in ("t", "tcaron"):
+    targets = {"t": 0, "tcaron": 13 if serif else 0}
+    if serif:
+        for lookup in font["GSUB"].table.LookupList.Lookup:
+            for table in lookup.SubTable:
+                for lig in getattr(table, "ligatures", {}).get("f", []):
+                    if lig.Component in (["t"], ["f", "t"]):
+                        targets[lig.LigGlyph] = 67 if italic else 107 if len(lig.Component) == 2 else 0
+        require(len(targets) == 4, "Expected ft and fft ligatures")
+    for name, offset in targets.items():
         if not font["glyf"][name].isComposite():
-            reshape(font, name, draw)
+            reshape(font, name, lambda points: draw(points, offset))
         if not serif:
             width, bearing = font["hmtx"][name]
             font["hmtx"][name] = width + 17, bearing
@@ -247,6 +255,42 @@ def loop_g(font, italic):
     font["hmtx"]["g"] = font["hmtx"]["g"][0], light.xMin
 
 
+def sans_dots(font, italic):
+    def draw(points):
+        for start, count in contours:
+            dot = points[start:start + count]
+            xs, ys = zip(*dot)
+            cx = (min(xs) + max(xs)) / 2
+            size = round((max(ys) - min(ys)) * .91)
+            bottom = max(ys) - size if name in ("uni0307", "j") else round((max(ys) + min(ys) - size) / 2)
+            width = round(size / 1.058)
+            left = round(cx - width / 2)
+            r = round(size * .085)
+            corners = [(r, 0), (0, 0), (0, r), (0, size-r), (0, size), (r, size),
+                       (width-r, size), (width, size), (width, size-r), (width, r),
+                       (width, 0), (width-r, 0)]
+            if count == 14:
+                corners.insert(9, (width, size // 2))
+                corners.insert(3, (0, size // 2))
+            for i, (x, y) in enumerate(corners, start):
+                shear = round((y - size / 2) * .17) if italic else 0
+                points[i] = left + x + shear, bottom + y
+
+    for name in ("uni0307", "uni0308", "idieresis", "Idieresis", "Idieresis.ss02", "j",
+                 "period", "colon", "semicolon", "exclam", "exclamdown", "question", "questiondown", "divide"):
+        glyph = font["glyf"][name]
+        if glyph.isComposite():
+            continue
+        contours = [(a+1, b-a) for a, b in zip([-1] + glyph.endPtsOfContours, glyph.endPtsOfContours)
+                    if b-a in (12, 14) and (name != "j" or a == -1)]
+        require(contours, f"{name}: missing dot")
+        reshape(font, name, draw)
+        for start, count in contours:
+            controls = (1, 4, 7, 10) if count == 12 else (1, 5, 8, 12)
+            for i in range(count):
+                glyph.flags[start+i] = int(i not in controls)
+
+
 def sans_details(font, italic):
     def flat_f(p):
         start = 4 if italic else 8
@@ -259,20 +303,23 @@ def sans_details(font, italic):
             edge = end - (round(.17 * (p[start][1] - y)) if italic else 0)
             p[start + 4 + i] = round(edge + (x - edge) * i / 3), y
 
-    def block_dot(p):
-        cx = p[0][0]
-        w = round((p[9][0] - p[3][0]) * .43)
-        h = p[6][1]
-        bottom = round(582 + (p[0][1] - 548) * .28)
-        shear = round((h - bottom) * .085) if italic else 0
-        for i, (x, y) in enumerate([(0,0),(-.94,0),(-1,.02),(-1,.5),(-1,.98),(-.94,1),(0,1),(.94,1),(1,.98),(1,.5),(1,.02),(.94,0)]):
-            p[i] = round(cx + w*x + shear*(2*y-1)), round(bottom + (h-bottom)*y)
+    def counter(p):
+        outer, inner = p[:-16], p[-16:]
+        def span(contour):
+            xs = [x - (.17 * y if italic else 0) for x, y in contour]
+            return min(xs), max(xs)
+        a, b = span(outer)
+        l, r = span(inner)
+        extra = (b - a - (r - l)) * (1 - 1 / 1.058)
+        for i, (x, y) in enumerate(inner, len(outer)):
+            u = x - (.17 * y if italic else 0)
+            p[i] = x + round(extra * ((u-l) / (r-l) - .5)), y
 
     reshape(font, "f", flat_f)
-    reshape(font, "uni0307", block_dot)
-    if not italic:
-        reshape(font, "j", block_dot)
-    else:
+    sans_dots(font, italic)
+    for name in ("O", "o", "zero"):
+        reshape(font, name, counter)
+    if italic:
         widths = font["HVAR"].table.AdvWidthMap.mapping
         for name, offset, delta in (("grave", -28, 44), ("acute", 10, -190)):
             glyph = font["glyf"][name]
@@ -295,11 +342,11 @@ def edit(font, serif, italic):
         glyph.coordinates[index] = a + x, b + y
 
     if serif:
-        shoulders = [("n", 28), ("h", 32), ("m", 23), ("m", 58)] if italic else [
-            ("n", 42), ("h", 39), ("m", 42), ("m", 75)]
+        shoulders = [("n", 28), ("h", 32), ("m", 23), ("m", 58), ("eng", 31), ("hbar", 14)] if italic else [
+            ("n", 42), ("h", 39), ("m", 42), ("m", 75), ("eng", 53), ("hbar", 43)]
         for letter, start in shoulders:
-            for offset, lift in enumerate([0, 12, 22, 29, 28, 28, 22, 12]):
-                move(letter, start + offset, 0, lift)
+            for offset, shift in [(0, -5), (1, -9), (2, -4), (6, -4), (7, -9), (8, -5)]:
+                move(letter, start + offset, shift, 0)
         for index, delta in enumerate([(-5, -4), (-12, -15), (-12, -15), (-5, -4)]):
             move("e", (36 if italic else 35) + index, *delta)
         if not italic:
@@ -308,6 +355,14 @@ def edit(font, serif, italic):
     else:
         sans_details(font, italic)
         defaults = font.getBestCmap().copy()
+        gsub = font["GSUB"].table
+        feature, = [r.Feature for r in gsub.FeatureList.FeatureRecord if r.FeatureTag == "ss02"]
+        lookup, = feature.LookupListIndex
+        table, = gsub.LookupList.Lookup[lookup].SubTable
+        for char in "IÌÍÎÏĪĮİĲ":
+            base = defaults[ord(char)]
+            alternate = table.mapping.pop(base)
+            table.mapping[alternate] = base
         for cmap in font["cmap"].tables:
             if cmap.isUnicode():
                 for char in "IÌÍÎÏĪĮİĲ":
@@ -329,17 +384,75 @@ def edit(font, serif, italic):
         for letter, index, direction in [("c", 11 + italic, 1), ("c", 26 + italic, -1), ("e", 19 + italic, -1)]:
             for i in (index, index + 1):
                 move(letter, i, -6, 9 * direction)
-    for char in ",’”":
+    for char in (",’”" if serif else ",’”;„"):
         letter = font.getBestCmap()[ord(char)]
         glyph = font["glyf"][letter]
         if glyph.isComposite():
             continue
-        bottom, top = glyph.yMin, glyph.yMax
-        for i, (x, y) in enumerate(glyph.coordinates):
+        start = glyph.endPtsOfContours[0] + 1 if char == ";" else 0
+        heights = [y for x, y in glyph.coordinates[start:]]
+        bottom, top = min(heights), max(heights)
+        for i, (x, y) in enumerate(glyph.coordinates[start:], start):
             factor = max(0, (top - y) / (top - bottom) * 2 - 1)
             if factor:
                 move(letter, i, -round(14 * factor), -round(9 * factor))
     broaden(font, 1.055 if serif else 1.058)
+
+
+def adjust_pairs(font, serif, italic):
+    store = font["GDEF"].table.VarStore
+    regions = store.VarRegionList.Region
+    axes = [a.axisTag for a in font["fvar"].axes]
+    black = next(i for i, r in enumerate(regions)
+                 if [(a.StartCoord, a.PeakCoord, a.EndCoord) for a in r.VarRegionAxis]
+                 == [(0, 1, 1)] + [(0, 0, 0)] * (len(axes)-1))
+    indices = [black]
+    if serif:
+        indices.append(next(i for i, r in enumerate(regions)
+                            if [a.PeakCoord for a in r.VarRegionAxis] == [0, -1]))
+    deltas = []
+    pairs = {}
+    cmap = font.getBestCmap()
+
+    def add(first, second, base, heavy=0, small=0):
+        fields = {"XAdvance": base}
+        if heavy or small:
+            fields["XAdvDevice"] = buildVarDevTable(len(store.VarData) << 16 | len(deltas))
+            deltas.append([heavy, small][:len(indices)])
+        for a in first:
+            for b in second:
+                pairs[cmap[ord(a)], cmap[ord(b)]] = (buildValue(fields), None)
+
+    if not serif:
+        add("q", "j", 0, 50)
+        add("Pr", "’”", 0, 24)
+    elif italic:
+        add("q", "f", 108, -18)
+        add("Q", "f", 169, -54)
+        add("Q", "jg,„", 36, -14)
+        add("WY", "h", 32, -10, -12)
+        add("g", "f", 20, 28, -8)
+        add("t", "A", 36, 0, -18)
+        add("t", "xMNX", 0, 32)
+        add("?", "ijvwy", 0, 18)
+        add("f", "BDEFHIKLMPRTZ", 55, 0, -34)
+        add("f", "JNUX", 76, 0, -24)
+        add("f", "VWY", 110, 0, -85)
+    else:
+        add("f", "bhk", 83, 40, -16)
+        add("q", "j", 67, -44, -22)
+        add("Q", "j", 14, 48)
+        add("t", "J", 0, 46)
+        add("T", "uvwxy", 0, 80)
+        add("T", "z", 0, 42)
+    store.VarData.append(buildVarData(indices, deltas))
+    store.VarDataCount = len(store.VarData)
+    gpos = font["GPOS"].table
+    kern, = [r.Feature for r in gpos.FeatureList.FeatureRecord if r.FeatureTag == "kern"]
+    kern.LookupListIndex.append(len(gpos.LookupList.Lookup))
+    kern.LookupCount = len(kern.LookupListIndex)
+    gpos.LookupList.Lookup.append(buildLookup(buildPairPosGlyphs(pairs, font.getReverseGlyphMap())))
+    gpos.LookupList.LookupCount = len(gpos.LookupList.Lookup)
 
 
 def static_name(font, family, weight, italic):
@@ -380,6 +493,7 @@ def build(path):
         font["STAT"] = stat
         flatten_components(font)
         sync_metrics(font)
+    adjust_pairs(font, serif, italic)
     font["name"].names = [n for n in font["name"].names if n.platformID != 1]
     for record in font["name"].names:
         if record.nameID in (1, 3, 4, 6, 16, 25) or record.nameID > 255:
@@ -421,11 +535,59 @@ def build(path):
     print(stem, "verified")
 
 
+def mono_italic_g(weight):
+    t = (weight - 400) / 300
+    pen = TTGlyphPen(None)
+    def point(x, y, dx=0, dy=0):
+        return round(x + t * dx), round(y + t * dy)
+
+    pen.moveTo((335, 528))
+    pen.qCurveTo((367, 528), (394, 516))
+    pen.lineTo((549, 516))
+    pen.lineTo(point(540, 446, -4, -28))
+    pen.lineTo(point(464, 446, 8, -28))
+    pen.qCurveTo(point(501, 405, 2, -14), (493, 343))
+    pen.qCurveTo((482, 255), (401, 160), (291, 160))
+    pen.qCurveTo((249, 160), (220, 172))
+    pen.qCurveTo(point(187, 158, 22), point(184, 130, 22))
+    pen.qCurveTo(point(180, 94, 22), point(228, 94, 16))
+    pen.lineTo((348, 94))
+    pen.qCurveTo((500, 94), (480, -60))
+    pen.qCurveTo((459, -219), (296, -219))
+    pen.lineTo((178, -219))
+    pen.qCurveTo((51, -219), (68, -94))
+    pen.qCurveTo((77, -25), point(135, 14, -9))
+    pen.qCurveTo(point(103, 46, -10), point(112, 111, -10))
+    pen.qCurveTo(point(119, 168, -10), point(170, 198, -8))
+    pen.qCurveTo((126, 248), (138, 343))
+    pen.qCurveTo((149, 432), (238, 528), (335, 528))
+    pen.closePath()
+
+    pen.moveTo(point(330, 461, -3, -27))
+    pen.qCurveTo(point(269, 461, 13, -27), point(230, 408, 36, -12), point(222, 343, 37))
+    pen.qCurveTo(point(214, 279, 38, 12), point(240, 227, 20, 27), point(301, 227, 3, 27))
+    pen.qCurveTo(point(362, 227, -14, 27), point(401, 279, -36, 12), point(409, 343, -37))
+    pen.qCurveTo(point(417, 408, -38, -12), point(391, 461, -20, -27), point(330, 461, -3, -27))
+    pen.closePath()
+
+    pen.moveTo(point(221, 26, 15, -25))
+    pen.qCurveTo(point(157, 26, 33, -25), point(146, -64, 36))
+    pen.qCurveTo(point(135, -152, 38, 25), point(200, -152, 20, 25))
+    pen.lineTo(point(310, -152, -9, 25))
+    pen.qCurveTo(point(391, -152, -35, 25), point(402, -64, -36))
+    pen.qCurveTo(point(413, 26, -38, -25), point(332, 26, -15, -25))
+    pen.closePath()
+    return pen.glyph()
+
+
 def mono_letters(font, sans):
     glyf = font["glyf"]
     loop = sans["glyf"]["g"]
     scale = 498 / (loop.xMax - loop.xMin)
     transform = (scale, 0, 0, 528 / loop.yMax, 51 - scale * loop.xMin, 0)
+    if font["head"].macStyle & 2:
+        loop = mono_italic_g(font["OS/2"].usWeightClass)
+        transform = (1, 0, 0, 1, 0, 0)
     for code, name in font.getBestCmap().items():
         if not normalize("NFD", chr(code)).startswith("g"):
             continue

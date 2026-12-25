@@ -25,26 +25,77 @@ require(major < 32768 and minor < 64 and patch < 1024, f"{tag}: exceeds OpenType
 revision = major + ((minor << 10) | patch) / 65536
 
 
-def shape(font, text):
+def shape(font, text, features=None):
     buf = hb.Buffer()
     buf.add_str(text)
     buf.guess_segment_properties()
-    hb.shape(font, buf)
+    hb.shape(font, buf, features)
     require(all(g.codepoint for g in buf.glyph_infos), f"Missing glyph in {text}")
     return [(g.codepoint, p.x_advance, p.x_offset, p.y_offset)
             for g, p in zip(buf.glyph_infos, buf.glyph_positions)]
 
 
+def check_spacing(font, face, pairs, context, size=250):
+    face.set_pixel_sizes(0, size)
+    threshold = bytes(int(i > 127) for i in range(256))
+    rows = {}
+    for text in pairs:
+        (first, advance, x, y), (second, _, dx, dy) = shape(font, text)
+        for gid in (first, second):
+            if gid in rows:
+                continue
+            face.load_glyph(gid, freetype.FT_LOAD_RENDER | freetype.FT_LOAD_NO_HINTING)
+            slot = face.glyph
+            bitmap = slot.bitmap
+            data = bytes(bitmap.buffer).translate(threshold)
+            rows[gid] = {}
+            for i in range(bitmap.rows):
+                row = data[i*bitmap.pitch:i*bitmap.pitch+bitmap.width]
+                if 1 in row:
+                    rows[gid][slot.bitmap_top-i] = (slot.bitmap_left + row.index(1),
+                                                   slot.bitmap_left + row.rindex(1) + 1)
+        left, right = rows[first], rows[second]
+        require(left and right and y == dy, f"{context}: unexpected rendering for {text}")
+        for line in left.keys() & right.keys():
+            gap = advance + dx - x + face.units_per_EM / size * (right[line][0] - left[line][1])
+            require(gap >= 0, f"{context}: {text} collision")
+
+
 def check_sans(path):
     font = hb.Font(hb.Face(path.read_bytes()))
     face = freetype.Face(str(path))
-    face.set_pixel_sizes(0, 1000)
     weights = range(300, 901, 50) if face.has_multiple_masters else [None]
     for weight in weights:
         if weight is not None:
             font.set_variations({"wght": weight})
             face.set_var_design_coords([weight])
         require(all(advance > 0 for _, advance, _, _ in shape(font, "`´")), f"{path} {weight}: spacing accents")
+        for char in "IÌÍÎÏĪĮİĲl0":
+            alternate = shape(font, char, {"ss02": True})
+            require(alternate[0][0] != shape(font, char)[0][0], f"{path} {weight}: inactive ss02 {char}")
+            require(alternate == shape(font, normalize("NFD", char), {"ss02": True}),
+                    f"{path} {weight}: inconsistent ss02 {char}")
+        for char in "iïäjġ.:;!?¡¿÷":
+            face.load_char(char, freetype.FT_LOAD_NO_SCALE)
+            outline = face.glyph.outline
+            points = outline.points
+            count = 0
+            start = 0
+            for end in outline.contours:
+                part = points[start:end+1]
+                start = end+1
+                if len(part) not in (12, 14):
+                    continue
+                ys = [y for x, y in part]
+                height = max(ys) - min(ys)
+                if char.isalpha() and min(ys) < 500:
+                    continue
+                xs = [x - (.17*y if "Italic" in path.name else 0) for x, y in part]
+                require(abs(max(xs)-min(xs)-height) <= 5 and
+                        sum(y in (min(ys), max(ys)) for y in ys) >= 8,
+                        f"{path} {weight}: distorted dot on {char}")
+                count += 1
+            require(count == (2 if char in "ïä:÷" else 1), f"{path} {weight}: dot count on {char}")
         for char in "ÌÍÎÏĪĮİŕŗřț":
             decomposed = normalize("NFD", char)
             result = shape(font, char)
@@ -52,22 +103,38 @@ def check_sans(path):
             require(result == shape(font, decomposed), context + " normalization")
             advance = result[0][1]
             require(advance == shape(font, decomposed[0])[0][1], context + " accent width")
-            face.load_char(char, freetype.FT_LOAD_NO_HINTING)
-            require(abs(face.glyph.advance.x / 64 - advance) <= 1, context + " renderer mismatch")
-        if "Italic" in path.name:
-            pixels = set()
-            origin = 0
-            for gid, advance, dx, dy in shape(font, "gj"):
-                face.load_glyph(gid, freetype.FT_LOAD_RENDER | freetype.FT_LOAD_NO_HINTING)
-                slot = face.glyph
-                bitmap = slot.bitmap
-                left = origin + dx + slot.bitmap_left
-                top = dy + slot.bitmap_top
-                ink = {(left + i % bitmap.pitch, top - i // bitmap.pitch)
-                       for i, value in enumerate(bitmap.buffer) if value > 128}
-                require(ink and pixels.isdisjoint(ink), f"{path} {weight}: gj collision")
-                pixels = ink
-                origin += advance
+            face.load_char(char, freetype.FT_LOAD_NO_SCALE)
+            require(abs(face.glyph.advance.x - advance) <= 1, context + " renderer mismatch")
+        check_spacing(font, face, ("P”", "P’", "r”", "qj"), f"{path} {weight}")
+        check_spacing(font, face, ("gj",), f"{path} {weight}", 1000)
+
+
+def check_serif(face, renderer, context, italic):
+    joins = [("n", 9, 31), ("m", 9, 26), ("ŋ", 9, 34), ("h", 12, 35), ("ħ", 56, 17)] if italic else [
+        ("n", 21, 45), ("m", 21, 45), ("ŋ", 21, 56), ("h", 18, 42), ("ħ", 12, 46)]
+    for char, stem, joint in joins:
+        renderer.load_char(char, freetype.FT_LOAD_NO_SCALE)
+        points = renderer.glyph.outline.points
+        require(points[stem][1] - points[joint][1] >= 10, f"{context}: broken {char} shoulder")
+    pairs = ("qf", "Qf", "Qj", "Q,", "Wh", "Yh", "gf", "tA", "tx", "fW", "fY") if italic else (
+        "fb", "fh", "fk", "qj", "Qj", "tJ", "Tv", "Ty", "Tz")
+    check_spacing(face, renderer, pairs, context)
+    for text in ("t", "ft", "fft"):
+        result = shape(face, text)
+        require(len(result) == 1, f"{context}: missing {text} ligature")
+        renderer.load_glyph(result[0][0], freetype.FT_LOAD_NO_SCALE)
+        outline = renderer.glyph.outline
+        start = 0
+        for end in outline.contours:
+            if end-start+1 == (25 if italic else 27):
+                foot = outline.points[start:end+1]
+                break
+            start = end+1
+        else:
+            raise ValueError(f"{context}: missing {text} foot")
+        top = 16 if italic else 19
+        require(all(y == foot[top][1] for x, y in foot[top:-4]) and
+                all(y == foot[0][1] for x, y in foot[-4:-1]), f"{context}: curled {text}")
 
 
 def verify_font(path):
@@ -99,13 +166,19 @@ def verify_font(path):
                         f"{path}: nested components in {name}")
     if "Sans" in path.name and path.suffix == ".ttf":
         check_sans(path)
-    if "Serif" in path.name and "fvar" in font and path.suffix == ".ttf":
+    if "Serif" in path.name and path.suffix == ".ttf":
         face = hb.Font(hb.Face(path.read_bytes()))
+        renderer = freetype.Face(str(path))
+        check_serif(face, renderer, path, "Italic" in path.name)
+    if "Serif" in path.name and "fvar" in font and path.suffix == ".ttf":
         proof = "Renset Ťț Việt Nam Καλημέρα Привет"
         for weight in (300, 400, 550, 700, 900):
             widths = []
             for size in (8, 12, 16, 20, 28, 36, 48, 60):
-                face.set_variations({"wght": weight, "opsz": size})
+                coords = {"wght": weight, "opsz": size}
+                face.set_variations(coords)
+                renderer.set_var_design_coords([coords[a.axisTag] for a in font["fvar"].axes])
+                check_serif(face, renderer, f"{path} {coords}", "Italic" in path.name)
                 widths.append(sum(advance for _, advance, _, _ in shape(face, proof)))
             require(widths[0] > widths[-1], f"{path} {weight}: optical sizing")
     if "Mono" in path.name:
@@ -113,6 +186,15 @@ def verify_font(path):
         require((hhea.ascent, hhea.descent, hhea.lineGap) == (os.sTypoAscender, os.sTypoDescender, os.sTypoLineGap),
                 f"{path}: line metrics")
         cmap = font.getBestCmap()
+        if "Italic" in path.name:
+            loop = glyf[cmap[ord("g")]]
+            p = loop.coordinates
+            for thickness in (p[38][0] - p[32][0], p[7][0] - p[44][0]):
+                target = 84 + (os.usWeightClass - 400) * .12
+                require(abs(thickness - target) <= 3, f"{path}: italic g stroke weight")
+            for code, name in cmap.items():
+                if normalize("NFD", chr(code)).startswith("g"):
+                    require(glyf[name].coordinates[:len(p)] == p[:], f"{path}: inconsistent {name} bowl")
         foot = {glyf[cmap[ord("t")]].coordinates[i] for i in (0, 25)}
         for code, name in cmap.items():
             if normalize("NFD", chr(code)).startswith("t"):
