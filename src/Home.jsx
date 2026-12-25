@@ -175,7 +175,7 @@ const families = {
   Mono: "RensetMono",
   Nerd: "RensetMonoNerd",
 };
-function Tester({ downloads }) {
+function Tester() {
   const [face, setFace] = useState("Sans");
   const [weight, setWeight] = useState(400);
   const [size, setSize] = useState(48);
@@ -197,7 +197,7 @@ function Tester({ downloads }) {
   }
   return (
     <section className="grid gap-6 py-8" aria-labelledby="try">
-      <TypographyH2 id="try">Try it</TypographyH2>
+      <TypographyH2 id="try">Sandbox</TypographyH2>
       <div className="flex flex-wrap items-center gap-4 sm:gap-6">
         <Choices label="Tester family" items={Object.keys(families)} value={face} change={select} />
         <Range label="Size" value={size} change={setSize} min={12} max={120} unit=" px" />
@@ -234,19 +234,6 @@ function Tester({ downloads }) {
           fontStyle: italic ? "italic" : "normal",
         }}
       />
-      <div className="flex flex-wrap gap-2">
-        {["Mono", "Mono Nerd"].map((name) => (
-          <a
-            className={buttonVariants({ variant: "outline", className: "pointer-coarse:min-h-11" })}
-            key={name}
-            href={`${downloads}/Renset${name.replace(" ", "")}.zip`}
-            download
-          >
-            <DownloadSimpleIcon aria-hidden />
-            Download {name}
-          </a>
-        ))}
-      </div>
     </section>
   );
 }
@@ -376,7 +363,7 @@ export default function Home() {
       <Header />
       <main className="divide-y">
         <Specimen release={release} downloads={downloads} />
-        <Tester downloads={downloads} />
+        <Tester />
         <Reading />
         <Characters />
       </main>

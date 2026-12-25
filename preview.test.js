@@ -54,7 +54,7 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
     assert.equal(await tester.evaluate((el) => getComputedStyle(el).fontStyle), "italic");
     await click("Reset tester");
     await page
-      .getByRole("region", { name: "Try it" })
+      .getByRole("region", { name: "Sandbox" })
       .getByRole("button", { name: "Nerd" })
       .click();
     assert.ok((await tester.inputValue()).includes("\uf126"));
@@ -147,9 +147,7 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
       );
       assert.deepEqual(
         await page.locator("a[download]").evaluateAll((links) => links.map((link) => link.href)),
-        ["Renset", "RensetMono", "RensetMonoNerd"].map(
-          (name) => `${releases}/download/${tag}/${name}.zip`,
-        ),
+        [`${releases}/download/${tag}/Renset.zip`],
       );
     }
     assert.equal(await scheme(), "dark");
