@@ -18,6 +18,8 @@ const files = fonts.map(({ file }) => `public/fonts/${file}`);
 
 files.push(
   "public/fonts/Renset.zip",
+  "public/fonts/RensetSans.zip",
+  "public/fonts/RensetSerif.zip",
   "public/fonts/RensetMono.zip",
   "public/fonts/RensetMonoNerd.zip",
   "public/fonts/RensetWeb.zip",

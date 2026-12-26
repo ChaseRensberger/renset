@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "./themes.css";
-@import "./openmono/fonts.css";
 
 @custom-variant dark {
   &:where([data-mode="dark"], [data-mode="dark"] *) {
@@ -14,8 +13,8 @@
 }
 
 @theme inline {
-  --font-sans: "OpenMono", ui-monospace, monospace;
-  --font-mono: "OpenMono", ui-monospace, monospace;
+  --font-sans: "RensetMono", ui-monospace, monospace;
+  --font-mono: "RensetMono", ui-monospace, monospace;
   --radius-sm: var(--radius);
   --radius-md: var(--radius);
   --radius-lg: var(--radius);

@@ -16,10 +16,12 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
   });
   try {
     const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
     let tag = null;
+    let assets;
     await page.route(
       "https://api.github.com/repos/ChaseRensberger/renset/releases/latest",
-      (route) => route.fulfill(tag ? { json: { tag_name: tag } } : { status: 404 }),
+      (route) => route.fulfill(tag ? { json: { tag_name: tag, assets } } : { status: 404 }),
     );
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -30,10 +32,15 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
       .getByRole("button", { name: "Sans" })
       .click();
     assert.equal(await page.locator("h1 text").getAttribute("font-family"), "RensetSans");
-    assert.match(
-      await page.locator("body").evaluate((el) => getComputedStyle(el).fontFamily),
-      /OpenMono/,
-    );
+    for (const selector of ["body", "header a", "a[download]", "footer a"]) {
+      assert.match(
+        await page
+          .locator(selector)
+          .first()
+          .evaluate((el) => getComputedStyle(el).fontFamily),
+        /^RensetMono,/,
+      );
+    }
     assert.equal(await page.getByText("Compare").count(), 0);
     assert.equal(await page.getByText("FAQ").count(), 0);
     assert.equal(
@@ -46,6 +53,16 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
     ]);
     assert.equal(download.suggestedFilename(), "Renset.zip");
     assert.equal(await download.failure(), null);
+    const options = page.getByRole("button", { name: "More download options" });
+    for (const family of ["Sans", "Serif"]) {
+      await options.click();
+      const [partial] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("menuitem", { name: family, exact: true }).click(),
+      ]);
+      assert.equal(partial.suggestedFilename(), `Renset${family}.zip`);
+      assert.equal(await partial.failure(), null);
+    }
     const tester = page.getByLabel("Try Renset");
     await tester.fill("Renset 0123");
     await click("Italic");
@@ -160,6 +177,39 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
         [`${releases}/download/${tag}/Renset.zip`],
       );
     }
+    tag = "v0.1.7";
+    assets = [
+      { name: "Renset.zip", size: 29581512 },
+      { name: "RensetMono.zip", size: 3942948, digest: `sha256:${"a".repeat(64)}` },
+    ];
+    await page.reload();
+    await page.getByRole("link", { name: tag }).waitFor();
+    await options.click();
+    await page.getByRole("menu").waitFor();
+    assert.equal(await page.getByRole("menuitem").count(), 3);
+    assert.equal(
+      await page.getByRole("menuitem", { name: "Mono, 3.9 MB" }).getAttribute("href"),
+      "https://github.com/ChaseRensberger/renset/releases/download/v0.1.7/RensetMono.zip",
+    );
+    await page.getByRole("menuitem", { name: "Terminal download" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Package").selectOption("RensetMono.zip");
+    const url = "https://github.com/ChaseRensberger/renset/releases/download/v0.1.7/RensetMono.zip";
+    assert.equal(
+      await dialog.getByRole("tabpanel").locator("code").textContent(),
+      `curl -fLO ${url}`,
+    );
+    await dialog.getByRole("tab", { name: "wget" }).click();
+    await page.context().grantPermissions(["clipboard-write", "clipboard-read"]);
+    await dialog.getByRole("button", { name: "Copy download command" }).click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `wget ${url}`);
+    await dialog.getByRole("button", { name: "Copy verification command" }).click();
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      `echo '${"a".repeat(64)}  RensetMono.zip' | sha256sum -c -`,
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
     assert.equal(await scheme(), "dark");
     assert.equal(
       await page.getByRole("link", { name: "GitHub" }).getAttribute("href"),

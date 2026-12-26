@@ -2,11 +2,11 @@ import React, { useEffect, useState } from "react";
 import {
   ArrowCounterClockwiseIcon,
   ArrowUpIcon,
-  DownloadSimpleIcon,
   GithubLogoIcon,
   TextItalicIcon,
 } from "@phosphor-icons/react";
-import { fetchLatestRelease, latestRelease, repository } from "./release.js";
+import { fetchLatestRelease, repository } from "./release.js";
+import Downloads from "./Downloads.jsx";
 import { Button, buttonVariants } from "#components/core/button";
 import { ToggleGroup, ToggleGroupItem } from "#components/core/toggle-group";
 import { Toggle } from "#components/core/toggle";
@@ -92,7 +92,7 @@ const guides = {
 };
 const labels = ["Cap height", "x-height", "Baseline", "Descender"];
 
-function Specimen({ release, downloads }) {
+function Specimen({ release }) {
   const [face, setFace] = useState("Serif");
   return (
     <section
@@ -138,25 +138,7 @@ function Specimen({ release, downloads }) {
           Renset is an open-source type family. Sans for interfaces, Serif for long reads, and Mono
           for code. Mono Nerd adds over 10,000 icons for your terminal.
         </TypographyP>
-        <div className="grid shrink-0 gap-2 text-center">
-          <a
-            className={buttonVariants({ size: "lg", className: "min-h-11" })}
-            href={`${downloads}/Renset.zip`}
-            download
-          >
-            <DownloadSimpleIcon aria-hidden />
-            Download Renset
-          </a>
-          <TypographyMuted>
-            <a
-              className="text-link underline underline-offset-4"
-              href={release?.url ?? latestRelease}
-            >
-              {release?.tag ?? "Latest release"}
-            </a>{" "}
-            · TTF &amp; WOFF2
-          </TypographyMuted>
-        </div>
+        <Downloads release={release} />
       </div>
     </section>
   );
@@ -350,19 +332,18 @@ function Characters() {
 export default function Home() {
   const [release, setRelease] = useState(null);
   useEffect(() => {
+    if (import.meta.env.LOCAL_ARCHIVES) return;
     const controller = new AbortController();
     fetchLatestRelease(controller.signal).then((result) => {
       if (!controller.signal.aborted) setRelease(result);
     });
     return () => controller.abort();
   }, []);
-  const downloads =
-    release?.downloads ?? (import.meta.env.DEV ? "/fonts" : `${latestRelease}/download`);
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-8">
       <Header />
       <main className="divide-y">
-        <Specimen release={release} downloads={downloads} />
+        <Specimen release={release} />
         <Tester />
         <Reading />
         <Characters />

@@ -46,6 +46,8 @@ jobs:
             public/fonts/Renset.zip
             public/fonts/RensetMono.zip
             public/fonts/RensetMonoNerd.zip
+            public/fonts/RensetSans.zip
+            public/fonts/RensetSerif.zip
             public/fonts/RensetWeb.zip
             .goreleaser/checksums.txt
           include-hidden-files: true
@@ -69,7 +71,7 @@ jobs:
       - name: Check verified archives
         working-directory: public/fonts
         run: |
-          sha256sum Renset.zip RensetMono.zip RensetMonoNerd.zip RensetWeb.zip > "$RUNNER_TEMP/expected.txt"
+          sha256sum Renset.zip RensetMono.zip RensetMonoNerd.zip RensetSans.zip RensetSerif.zip RensetWeb.zip > "$RUNNER_TEMP/expected.txt"
           diff -u "$RUNNER_TEMP/expected.txt" ../../.goreleaser/checksums.txt
       - uses: goreleaser/goreleaser-action@v6
         with:

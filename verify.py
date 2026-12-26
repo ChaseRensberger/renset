@@ -367,15 +367,16 @@ def packages(outputs):
             "Mono Nerd needs a separate license")
     require(len(icons) == 16, "Unexpected number of icon notices")
     require(len(set(outputs)) == len(outputs) == 68, "Incomplete font family")
-    for name in ("Renset", "RensetMono", "RensetMonoNerd", "RensetWeb"):
+    for name in ("Renset", *families, "RensetWeb"):
         licenses = f"{name}/Licenses"
-        entries = {
-            f"{licenses}/Sans-OFL.txt": sources / "figtree-OFL.txt",
-            f"{licenses}/Mono-OFL.txt": mono_license,
-        }
-        if name in ("Renset", "RensetWeb"):
+        entries = {}
+        if name != "RensetSerif":
+            entries[f"{licenses}/Sans-OFL.txt"] = sources / "figtree-OFL.txt"
+        if name in ("Renset", "RensetWeb", "RensetSerif"):
             entries[f"{licenses}/Serif-OFL.txt"] = sources / "sourceserif4-OFL.txt"
-        if name != "RensetMono":
+        if name in ("Renset", "RensetWeb", "RensetMono", "RensetMonoNerd"):
+            entries[f"{licenses}/Mono-OFL.txt"] = mono_license
+        if name in ("Renset", "RensetWeb", "RensetMonoNerd"):
             entries[f"{licenses}/Icons.md"] = nerd / "NERD-FONTS.md"
             for original, target in icons.items():
                 entries[f"{licenses}/{target}"] = nerd / "licenses" / original
@@ -413,4 +414,4 @@ if __name__ == "__main__":
             verify_font(path)
     for path, entries in packages(files + list((release / "web").glob("Renset*.woff2"))):
         verify_archive(path, entries)
-    print("Verified 48 TTF, 20 WOFF2 and 4 ZIP files")
+    print("Verified 48 TTF, 20 WOFF2 and 6 ZIP files")
