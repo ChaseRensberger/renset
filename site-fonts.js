@@ -27,9 +27,7 @@ export async function siteFonts(read = load) {
   const bytes = await read(name);
   if (Bun.SHA256.hash(bytes, "hex") !== checksum) throw new Error(`Checksum mismatch for ${name}`);
 
-  const expected = new Set(
-    fonts.filter(({ family }) => family.startsWith("Renset")).map(({ file }) => file),
-  );
+  const expected = new Set(fonts.map(({ file }) => file));
   const files = unzipSync(bytes, {
     filter: ({ name }) => name.startsWith(`${archive}/`) && /\.(woff2|txt|md)$/.test(name),
   });
@@ -46,6 +44,25 @@ export async function siteFonts(read = load) {
     }
   }
   for (const file of expected) if (!assets.has(file)) throw new Error(`Missing ${file}`);
+  const legacy = archive === "Renset" && assets.has("NERD-FONTS.md");
+  const notices = legacy
+    ? ["figtree-OFL.txt", "sourceserif4-OFL.txt", "openmono-OFL.txt", "NERD-FONTS.md"]
+    : [
+        "Licenses/Sans-OFL.txt",
+        "Licenses/Serif-OFL.txt",
+        "Licenses/Mono-OFL.txt",
+        "Licenses/Icons.md",
+      ];
+  for (const file of notices) if (!assets.get(file)?.length) throw new Error(`Missing ${file}`);
+  const index = new TextDecoder().decode(assets.get(notices.at(-1)));
+  const icons = new Set(
+    [...index.matchAll(/`((?:Icons|licenses)\/[\w.-]+\.txt)`/g)].map((m) => m[1]),
+  );
+  if (icons.size !== 16) throw new Error("Incomplete icon license index");
+  for (const icon of icons) {
+    const path = legacy ? icon : `Licenses/${icon}`;
+    if (!assets.get(path)?.length) throw new Error(`Missing ${path}`);
+  }
   return assets;
 }
 

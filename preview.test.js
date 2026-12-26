@@ -1,5 +1,5 @@
 import { test } from "bun:test";
-import { fonts } from "./src/fonts.js";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import assert from "node:assert/strict";
@@ -66,14 +66,24 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
     await click("7");
     assert.ok(await page.getByText("U+0037").isVisible());
     assert.match(await page.locator("article").textContent(), /^Lorem ipsum/);
-    await page.evaluate(
-      async (references) => {
-        for (const { family, file, weight, style } of references)
-          document.fonts.add(new FontFace(family, `url(/fonts/${file})`, { weight, style }));
-        await Promise.all([...document.fonts].map((face) => face.load()));
-      },
-      fonts.filter(({ family }) => ["BaseSans", "BaseSerif"].includes(family)),
-    );
+    const references = [];
+    for (const family of ["Sans", "Serif"]) {
+      const [name, axes] = family === "Sans" ? ["Figtree", "wght"] : ["SourceSerif4", "opsz,wght"];
+      for (const style of ["normal", "italic"]) {
+        const path = `sources/${name}${style === "italic" ? "-Italic" : ""}[${axes}].ttf`;
+        references.push({ family, style, data: readFileSync(path).toString("base64") });
+      }
+    }
+    await page.evaluate(async (references) => {
+      for (const { family, style, data } of references)
+        document.fonts.add(
+          new FontFace(`Base${family}`, `url(data:font/ttf;base64,${data})`, {
+            weight: "300 900",
+            style,
+          }),
+        );
+      await Promise.all([...document.fonts].map((face) => face.load()));
+    }, references);
     assert.equal(
       await page.evaluate(
         () => [...document.fonts].filter((f) => f.family.startsWith("Renset")).length,
@@ -156,6 +166,13 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
       "https://github.com/ChaseRensberger/renset",
     );
     assert.equal(await page.locator('a[href="https://rensberger.xyz/"]').count(), 2);
+    assert.equal(
+      await page
+        .getByRole("contentinfo")
+        .getByRole("link", { name: "License" })
+        .getAttribute("href"),
+      "https://github.com/ChaseRensberger/renset/blob/main/LICENSE",
+    );
     for (const mode of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: mode });
       assert.equal(await scheme(), mode);

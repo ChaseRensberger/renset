@@ -541,9 +541,6 @@ def build(path):
     italic = "Italic" in path.name
     family = "Renset Serif" if serif else "Renset Sans"
     stem = family.replace(" ", "") + ("-Italic" if italic else "")
-    font.flavor = "woff2"
-    font.save(web / ("Base" + stem.removeprefix("Renset") + ".woff2"))
-    font.flavor = None
     edit(font, serif, italic)
     if "DSIG" in font:
         del font["DSIG"]
@@ -706,8 +703,6 @@ def build_mono(path, base=None):
     nerd = base is not None
     font = TTFont(path, recalcTimestamp=False)
     style = path.stem.split("-")[1]
-    if not nerd:
-        copyfile(path, web / f"BaseMono-{style}.woff2")
     sans = TTFont(release / "static" / f"RensetSans-{style}.ttf")
     coverage = set(font.getBestCmap())
     mono_letters(font, sans)

@@ -1,3 +1,4 @@
+from functools import cache
 from os import environ
 from itertools import product
 from pathlib import Path
@@ -241,11 +242,33 @@ def check_serif(face, renderer, context, italic):
                 all(y == foot[0][1] for x, y in foot[-4:-1]), f"{context}: curled {text}")
 
 
+@cache
+def source_notices(family):
+    if family == "Sans":
+        source = Path("sources/Figtree[wght].ttf")
+    elif family == "Serif":
+        source = Path("sources/SourceSerif4[opsz,wght].ttf")
+    else:
+        name = "Open" + family.replace(" ", "")
+        source = Path(f"sources/{name}-1.002/woff2/{name}-Regular.woff2")
+    with TTFont(source) as font:
+        return {key: font["name"].getDebugName(key) for key in (0, 7, 13, 14)}
+
+
+def verify_notices(font, path, family):
+    for key, expected in source_notices(family).items():
+        if key == 7 and expected is None:
+            continue
+        require(expected and font["name"].getDebugName(key) == expected,
+                f"{path}: missing or changed upstream notice (name ID {key})")
+
+
 def verify_font(path):
     result = ots.sanitize(str(path), capture_output=True)
     require(result.returncode == 0, f"{path}: {result.stderr.decode()}")
     font = TTFont(path, checkChecksums=2)
     family = families[path.stem.split("-")[0]]
+    verify_notices(font, path, family)
     require(font["name"].getDebugName(10) == f"Renset {family} by Rensberger.",
             f"{path}: unexpected description")
     require(font["name"].getDebugName(5) == f"Version {version}" and
@@ -337,20 +360,25 @@ def archive_bytes(file):
 
 
 def packages(outputs):
-    release = Path("release")
+    sources = Path("sources")
+    nerd = sources / "OpenMonoNerd-1.002"
+    mono_license = sources / "OpenMono-1.002/OFL.txt"
+    require(mono_license.read_bytes() == (nerd / "OFL.txt").read_bytes(),
+            "Mono Nerd needs a separate license")
+    require(len(icons) == 16, "Unexpected number of icon notices")
     require(len(set(outputs)) == len(outputs) == 68, "Incomplete font family")
     for name in ("Renset", "RensetMono", "RensetMonoNerd", "RensetWeb"):
         licenses = f"{name}/Licenses"
         entries = {
-            f"{licenses}/Sans-OFL.txt": release / "figtree-OFL.txt",
-            f"{licenses}/Mono-OFL.txt": release / "openmono-OFL.txt",
+            f"{licenses}/Sans-OFL.txt": sources / "figtree-OFL.txt",
+            f"{licenses}/Mono-OFL.txt": mono_license,
         }
         if name in ("Renset", "RensetWeb"):
-            entries[f"{licenses}/Serif-OFL.txt"] = release / "sourceserif4-OFL.txt"
+            entries[f"{licenses}/Serif-OFL.txt"] = sources / "sourceserif4-OFL.txt"
         if name != "RensetMono":
-            entries[f"{licenses}/Icons.md"] = release / "NERD-FONTS.md"
+            entries[f"{licenses}/Icons.md"] = nerd / "NERD-FONTS.md"
             for original, target in icons.items():
-                entries[f"{licenses}/{target}"] = release / "licenses" / original
+                entries[f"{licenses}/{target}"] = nerd / "licenses" / original
         for font in outputs:
             key = font.stem.split("-")[0]
             family = families[key]

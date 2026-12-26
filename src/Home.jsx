@@ -375,6 +375,12 @@ export default function Home() {
           Rensberger
         </a>
         <a
+          href={`${repository}/blob/main/LICENSE`}
+          className="inline-flex min-h-11 items-center text-link underline underline-offset-4"
+        >
+          License
+        </a>
+        <a
           className={buttonVariants({ variant: "link", className: "pointer-coarse:min-h-11" })}
           href="#root"
         >

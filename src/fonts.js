@@ -1,13 +1,5 @@
 export const fonts = [];
-for (const family of [
-  "BaseSans",
-  "BaseSerif",
-  "RensetSans",
-  "RensetSerif",
-  "BaseMono",
-  "RensetMono",
-  "RensetMonoNerd",
-]) {
+for (const family of ["RensetSans", "RensetSerif", "RensetMono", "RensetMonoNerd"]) {
   const weights = family.includes("Mono") ? ["Regular", "Medium", "SemiBold", "Bold"] : [""];
   for (const [index, label] of weights.entries()) {
     for (const italic of [false, true]) {
