@@ -61,17 +61,23 @@ def symbol(ch, gs, pen, width, heavy, italic):
             q.closePath()
     elif ch == "₿":
         copy_outline(gs, "B", pen)
-        p = TransformPen(pen, (1, 0, .18 if italic else 0, 1, center, 350))
-        stroke = 49 + 38*heavy
-        for x in (-97, 41):
-            for y in (-379, 379):
-                polygon(p, (x, y-57), (x, y+57), (x+stroke, y+57), (x+stroke, y-57))
+        dollar = TTGlyphPen(None)
+        copy_outline(gs, "dollar", dollar)
+        left, right = dollar.points[-3:-1]
+        stroke = right[0] - left[0]
+        p = TransformPen(pen, (1, 0, .17*italic, 1, center-24*heavy, 350))
+        for x in (-32-stroke, 32):
+            for bottom, top in ((-436, -302), (302, 436)):
+                polygon(p, (x, bottom), (x, top), (x+stroke, top), (x+stroke, bottom))
     elif ch == "₫":
         copy_outline(gs, "dcroat", pen)
-        polygon(pen, (42, -138), (42, -88+heavy*32), (width-42, -88+heavy*32), (width-42, -138))
+        ys = [y for x, y in pen.points[:4]]
+        bottom = -70 - (max(ys) - min(ys))
+        p = TransformPen(pen, (1, 0, .17*italic, 1, 0, 0))
+        polygon(p, (42, bottom), (42, -70), (width-42, -70), (width-42, bottom))
 
 
-def vietnamese(ch, gs, pen, width, heavy, italic, base):
+def vietnamese(ch, gs, pen, width, heavy, italic, base, cmap):
     letter, *marks = normalize("NFD", ch)
     if not marks:
         marks = [ch]
@@ -79,6 +85,12 @@ def vietnamese(ch, gs, pen, width, heavy, italic, base):
     else:
         if letter == "i" and "\u0323" not in marks:
             base = "dotlessi"
+        above = [m for m in marks if m not in "\u0323\u031b"]
+        if len(above) == 1:
+            original = normalize("NFC", letter + above[0])
+            if len(original) == 1 and ord(original) in cmap:
+                base = cmap[ord(original)] + (".ss01" if base.endswith(".ss01") else "")
+                marks.remove(above[0])
         copy_outline(gs, base, pen)
     cap = letter.isupper()
     center = width/2 + (92 if cap else 58) * italic
@@ -95,25 +107,37 @@ def vietnamese(ch, gs, pen, width, heavy, italic, base):
         x = width - (108 if cap else 82) + italic*(76 if cap else 51)
         y = (700 if cap else 500) - (97 if letter in "Oo" else 36)
         p = TransformPen(pen, (1, 0, .16*italic, 1, x, y))
-        p.moveTo((-73, -48))
-        p.lineTo((-79, 12))
+        inner = -79
+        if letter in "Uu":
+            left, right = sorted(px for px, py in pen.points if py == y + 36)[-2:]
+            inner = (left+right)/2 - x - 6*italic
+        p.moveTo((inner+6, -48))
+        p.lineTo((inner, 12))
         p.qCurveTo((-13, 20), (16-22*heavy, 54), (-1-22*heavy, 154+19*heavy))
         p.lineTo((59+21*heavy, 154+19*heavy))
-        p.qCurveTo((71+21*heavy, 67), (64, -27), (-73, -48))
+        p.qCurveTo((71+21*heavy, 67), (64, -27), (inner+6, -48))
         p.closePath()
         marks.remove("\u031b")
     stacked = len(marks) == 2
     y = 742 if cap else 558
     for mark in marks:
         if mark in "\u0302\u0306":
-            height = 99 if stacked else 138
+            height = 99
             w = 323 + 70*heavy
             fit(gs, "uni0302" if mark == "\u0302" else "uni0306", pen, center-w/2, y, w, height)
             y += height + 24
             center += 22*italic
+        elif mark == "\u0303" and not stacked:
+            if ch == "ữ":
+                center -= 42*heavy
+            bounds = BoundsPen(gs)
+            gs["tildecomb"].draw(bounds)
+            l, _, r, _ = bounds.bounds
+            scale = min(1, (width-14)/(r-l))
+            copy_outline(gs, "tildecomb", pen, (scale, 0, 0, 1, center-scale*(l+r)/2, 170*cap))
         elif mark == "\u0303":
-            w = min(width-14, 321 + 70*heavy)
-            fit(gs, "tildecomb", pen, center-w/2, y, w, 99 if stacked else 142)
+            w = 321 + 70*heavy
+            fit(gs, "tildecomb", pen, center-w/2, y, w, 99)
         elif mark in "\u0300\u0301":
             w = 163 + 45*heavy
             x = center-w/2 + (31 if mark == "\u0301" else -31)
@@ -207,7 +231,7 @@ def inherit_pairs(font, derivatives):
 
 
 def extend(font, serif, italic):
-    cmap = font.getBestCmap()
+    cmap = font.getBestCmap().copy()
     axes = ["wght", "opsz"] if serif else ["wght"]
     grid = list(product((-1, 0, 1), repeat=2)) if serif else [(0,), (1,)]
     sets = {}
@@ -242,7 +266,7 @@ def extend(font, serif, italic):
             elif ch in "≈∞₿₫":
                 symbol(ch, gs, pen, width, heavy, italic)
             else:
-                vietnamese(ch, gs, pen, width, heavy, italic, base)
+                vietnamese(ch, gs, pen, width, heavy, italic, base, cmap)
             drawing = pen.glyph()
             drawings.append(drawing)
             coordinates = drawing.coordinates.copy()

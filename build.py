@@ -425,6 +425,10 @@ def adjust_pairs(font, serif, italic):
         add("Pr", "’”", 0, 24)
         add("y", "y", 0, 16)
         add("ơớờởỡợ", "vwy’”", 30, 44)
+        add("ơớờởỡợ", "‘“", 4, 36 if italic else 10)
+        if italic:
+            add("ơớờởỡợưứừửữự", "?", 0, 22)
+            add("ơớờởỡợ", "ĩ", 0, 26)
         add("ơớờởỡợ", "xz", 6, 38 if italic else 16)
         add("ƠỚỜỞỠỢ", "VW", 0, 24 if italic else 10)
         add("đ", "ĩ", 16)
@@ -435,7 +439,7 @@ def adjust_pairs(font, serif, italic):
         add("í", "VWX", 34, 0 if italic else 30)
         if not italic:
             add("í", "Z", 0, 38)
-            add("í", "ă", 0, 18)
+            add("í", "ăặ", 0, 18)
             add("Y", "ăà", 0, 68)
             add("Y", "ăà", 0, 30, alternate=True)
             add("Y", "òã", 0, 18)
@@ -450,6 +454,7 @@ def adjust_pairs(font, serif, italic):
         add("í", "ì", 50, 74)
         add("Tf", "ì", 20, 34)
         add("Y’”", "ì", 0, 68)
+        add("‘“", "ì", 0, 54)
         add("ƠỚỜỞỠỢƯỨỪỬỮỰIĩl", "ì", 16, 28)
     elif italic:
         add("q", "f", 108, -18)

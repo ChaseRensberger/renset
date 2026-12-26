@@ -76,6 +76,44 @@ sans_letters = ascii_letters + vowels + "ÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâ�
 sans_pairs = tuple(a+b for a, b in product(sans_letters, repeat=2))
 alternate_a = "".join(c for c in sans_letters if normalize("NFD", c)[0] == "a")
 alternate_pairs = tuple(pair for pair in sans_pairs if pair[0] in alternate_a or pair[1] in alternate_a)
+horn_pairs = tuple(a+b for a, b in product("ƠỚỜỞỠỢƯỨỪỬỮỰơớờởỡợưứừửữự", "‘“’”?!"))
+
+
+def check_sans_details(font, face, context, italic):
+    def contours(char, features=None):
+        gid, = shape(font, char, features)
+        face.load_glyph(gid[0], freetype.FT_LOAD_NO_SCALE)
+        outline = face.glyph.outline
+        points, ends = outline.points, outline.contours
+        return [points[a+1:b+1] for a, b in zip([-1]+ends, ends)]
+
+    for char in "ƯỨỪỬỮỰưứừửữự":
+        top = 700 if char.isupper() else 500
+        parts = contours(char)
+        left, right = sorted(x for x, y in parts[0] if y == top)[-2:]
+        horn, = [part for part in parts[1:] if min(y for x, y in part) == top-84]
+        for x, y in horn[:2]:
+            require(left+5 < x + .17*italic*(top-y) < right-5, f"{context}: {char} horn outside stem")
+        if char == "ữ":
+            require(max(x for x, y in parts[-1]) + 12 < horn[4][0], f"{context}: crowded {char} tilde")
+
+    for original, char in zip("ÂĂÊÔâăêôÓÒÕÚÙóòõúù", "ẬẶỆỘậặệộỚỜỠỨỪớờỡứừ"):
+        for features in ((None, {"ss01": True}) if original in "âă" else (None,)):
+            expected = contours(original, features)
+            actual = contours(char, features)[:-1]
+            require(len(expected) == len(actual) and all(
+                len(a) == len(b) and all(abs(x-u) <= 2 and abs(y-v) <= 2 for (x,y),(u,v) in zip(a,b))
+                for a,b in zip(expected,actual)), f"{context}: {char} differs from {original}")
+
+    dollar = contours("$")[-1]
+    for bar in contours("₿")[-4:]:
+        require(abs(bar[2][0]-bar[1][0] - (dollar[2][0]-dollar[1][0])) <= 2, f"{context}: ₿ bar")
+    crossbar, *_, underline = contours("₫")
+    def height(part):
+        return max(y for x,y in part) - min(y for x,y in part)
+    require(abs(height(crossbar)-height(underline)) <= 2 and
+            abs(underline[1][0]-underline[0][0] - .17*italic*height(underline)) <= 2,
+            f"{context}: ₫ underline")
 
 
 def check_rounds(face, context):
@@ -151,7 +189,8 @@ def check_sans(path):
         shape(font, "≈∞₿₫ Việt Nam Đường phố")
         check_spacing(font, face, sans_pairs + ("P”", "P’", "r”", "ŕ”", "ýÿ", "ơ”", "”ì"), context, 500)
         check_spacing(font, face, alternate_pairs, context + " ss01", 500, {"ss01": True})
-        check_spacing(font, face, ("gj",), context, 1000)
+        check_sans_details(font, face, context, "Italic" in path.name)
+        check_spacing(font, face, horn_pairs + ("gj", "‘ì", "“ì"), context, 1000)
         check_rounds(face, context)
 
 
