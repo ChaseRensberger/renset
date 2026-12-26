@@ -1,6 +1,8 @@
 from os import environ
+from itertools import product
 from pathlib import Path
 from re import fullmatch
+from string import ascii_letters
 from unicodedata import normalize
 from zipfile import ZipFile
 
@@ -35,30 +37,59 @@ def shape(font, text, features=None):
             for g, p in zip(buf.glyph_infos, buf.glyph_positions)]
 
 
-def check_spacing(font, face, pairs, context, size=250):
+def check_spacing(font, face, pairs, context, size=250, features=None):
     face.set_pixel_sizes(0, size)
-    threshold = bytes(int(i > 127) for i in range(256))
     rows = {}
     for text in pairs:
-        (first, advance, x, y), (second, _, dx, dy) = shape(font, text)
+        result = shape(font, text, features)
+        if len(result) == 1:
+            continue
+        (first, advance, x, y), (second, _, dx, dy) = result
         for gid in (first, second):
             if gid in rows:
                 continue
-            face.load_glyph(gid, freetype.FT_LOAD_RENDER | freetype.FT_LOAD_NO_HINTING)
+            face.load_glyph(gid, freetype.FT_LOAD_RENDER | freetype.FT_LOAD_NO_HINTING | freetype.FT_LOAD_TARGET_MONO)
             slot = face.glyph
             bitmap = slot.bitmap
-            data = bytes(bitmap.buffer).translate(threshold)
-            rows[gid] = {}
+            data = bytes(bitmap.buffer)
+            lines = {}
+            edge = slot.bitmap_left + bitmap.pitch * 8
             for i in range(bitmap.rows):
-                row = data[i*bitmap.pitch:i*bitmap.pitch+bitmap.width]
-                if 1 in row:
-                    rows[gid][slot.bitmap_top-i] = (slot.bitmap_left + row.index(1),
-                                                   slot.bitmap_left + row.rindex(1) + 1)
-        left, right = rows[first], rows[second]
+                row = int.from_bytes(data[i*bitmap.pitch:(i+1)*bitmap.pitch], "big")
+                if row:
+                    lines[slot.bitmap_top-i] = (edge - row.bit_length(), edge - (row & -row).bit_length() + 1)
+            rows[gid] = lines, slot.bitmap_left, slot.bitmap_left + bitmap.width
+        left, _, end = rows[first]
+        right, start, _ = rows[second]
         require(left and right and y == dy, f"{context}: unexpected rendering for {text}")
+        scale = face.units_per_EM / size
+        if advance + dx - x + scale * (start - end) >= 0:
+            continue
         for line in left.keys() & right.keys():
-            gap = advance + dx - x + face.units_per_EM / size * (right[line][0] - left[line][1])
+            gap = advance + dx - x + scale * (right[line][0] - left[line][1])
             require(gap >= 0, f"{context}: {text} collision")
+
+
+letter_pairs = tuple(a+b for a, b in product(ascii_letters, repeat=2))
+vowels = "ĨĩŨũƠơƯư" + "".join(map(chr, range(0x1ea0, 0x1efa)))
+sans_letters = ascii_letters + vowels + "ÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđ"
+sans_pairs = tuple(a+b for a, b in product(sans_letters, repeat=2))
+alternate_a = "".join(c for c in sans_letters if normalize("NFD", c)[0] == "a")
+alternate_pairs = tuple(pair for pair in sans_pairs if pair[0] in alternate_a or pair[1] in alternate_a)
+
+
+def check_rounds(face, context):
+    for chars, level in (("OÒÓÔÕÖŌỌỎỐỚ", 350), ("oòóôõöōọỏốớ", 250)):
+        strokes = []
+        for char in chars:
+            face.load_char(char, freetype.FT_LOAD_RENDER | freetype.FT_LOAD_NO_HINTING)
+            slot = face.glyph
+            bitmap = slot.bitmap
+            offset = (slot.bitmap_top-level)*bitmap.pitch
+            require(0 <= offset < bitmap.pitch * bitmap.rows, f"{context}: missing stroke in {char}")
+            line = bytes(bitmap._FT_Bitmap.buffer[offset:offset+bitmap.width])
+            strokes.append(sum(line.lstrip(b"\0").split(b"\0")[0])/255)
+        require(min(strokes) > 0 and max(strokes)-min(strokes) <= 3, f"{context}: inconsistent {chars}: {strokes}")
 
 
 def check_sans(path):
@@ -70,7 +101,18 @@ def check_sans(path):
             font.set_variations({"wght": weight})
             face.set_var_design_coords([weight])
         require(all(advance > 0 for _, advance, _, _ in shape(font, "`´")), f"{path} {weight}: spacing accents")
-        for char in "IÌÍÎÏĪĮİĲl0":
+        for char in alternate_a:
+            alternate = shape(font, char, {"ss01": True})
+            context = f"{path} {weight}: ss01 {char}"
+            require(alternate[0][0] != shape(font, char)[0][0], context + " inactive")
+            require(alternate == shape(font, normalize("NFD", char), {"ss01": True}), context + " normalization")
+            require(alternate[0][1] == shape(font, "a", {"ss01": True})[0][1], context + " width")
+        for pair in ("Tạ", "Tẹ", "Tọ", "Tụ", "ẠV", "ỌY", "Ỵa"):
+            base = "".join(normalize("NFD", c)[0] for c in pair)
+            for features in (None, {"ss01": True}):
+                require(shape(font, pair, features)[0][1:] == shape(font, base, features)[0][1:],
+                        f"{path} {weight}: {pair} kerning")
+        for char in "IÌÍÎÏĪĮİĲĨỊỈl0":
             alternate = shape(font, char, {"ss02": True})
             require(alternate[0][0] != shape(font, char)[0][0], f"{path} {weight}: inactive ss02 {char}")
             require(alternate == shape(font, normalize("NFD", char), {"ss02": True}),
@@ -96,7 +138,7 @@ def check_sans(path):
                         f"{path} {weight}: distorted dot on {char}")
                 count += 1
             require(count == (2 if char in "ïä:÷" else 1), f"{path} {weight}: dot count on {char}")
-        for char in "ÌÍÎÏĪĮİŕŗřț":
+        for char in "ÌÍÎÏĪĮİŕŗřț" + vowels:
             decomposed = normalize("NFD", char)
             result = shape(font, char)
             context = f"{path} {weight}: {char}"
@@ -105,8 +147,12 @@ def check_sans(path):
             require(advance == shape(font, decomposed[0])[0][1], context + " accent width")
             face.load_char(char, freetype.FT_LOAD_NO_SCALE)
             require(abs(face.glyph.advance.x - advance) <= 1, context + " renderer mismatch")
-        check_spacing(font, face, ("P”", "P’", "r”", "qj"), f"{path} {weight}")
-        check_spacing(font, face, ("gj",), f"{path} {weight}", 1000)
+        context = f"{path} {weight}"
+        shape(font, "≈∞₿₫ Việt Nam Đường phố")
+        check_spacing(font, face, sans_pairs + ("P”", "P’", "r”", "ŕ”", "ýÿ", "ơ”", "”ì"), context, 500)
+        check_spacing(font, face, alternate_pairs, context + " ss01", 500, {"ss01": True})
+        check_spacing(font, face, ("gj",), context, 1000)
+        check_rounds(face, context)
 
 
 def check_serif(face, renderer, context, italic):
@@ -116,9 +162,8 @@ def check_serif(face, renderer, context, italic):
         renderer.load_char(char, freetype.FT_LOAD_NO_SCALE)
         points = renderer.glyph.outline.points
         require(points[stem][1] - points[joint][1] >= 10, f"{context}: broken {char} shoulder")
-    pairs = ("qf", "Qf", "Qj", "Q,", "Wh", "Yh", "gf", "tA", "tx", "fW", "fY") if italic else (
-        "fb", "fh", "fk", "qj", "Qj", "tJ", "Tv", "Ty", "Tz")
-    check_spacing(face, renderer, pairs, context)
+    shape(face, "ϏϘϚϜϠ")
+    check_spacing(face, renderer, letter_pairs + ("Q,", "KÁ", "RÀ", "Qý", "Tÿ", "ÝÝ", "ϏΑ", "ϏΛ"), context, 500)
     for text in ("t", "ft", "fft"):
         result = shape(face, text)
         require(len(result) == 1, f"{context}: missing {text} ligature")
@@ -182,6 +227,8 @@ def verify_font(path):
                 widths.append(sum(advance for _, advance, _, _ in shape(face, proof)))
             require(widths[0] > widths[-1], f"{path} {weight}: optical sizing")
     if "Mono" in path.name:
+        if path.suffix == ".ttf":
+            check_spacing(hb.Font(hb.Face(path.read_bytes())), freetype.Face(str(path)), letter_pairs, path, 500)
         hhea = font["hhea"]
         require((hhea.ascent, hhea.descent, hhea.lineGap) == (os.sTypoAscender, os.sTypoDescender, os.sTypoLineGap),
                 f"{path}: line metrics")

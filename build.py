@@ -9,6 +9,7 @@ from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables._g_l_y_f import USE_MY_METRICS
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 from fontTools.ttLib.tables.ttProgram import Program
+from fontTools.ttLib.tables.otTables import FeatureParamsStylisticSet
 from fontTools.otlLib.builder import buildLookup, buildPairPosGlyphs, buildStatTable, buildValue
 from fontTools.varLib.builder import buildVarData, buildVarDevTable
 from fontTools.ttLib.ttVisitor import TTVisitor
@@ -16,6 +17,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.varLib.instancer import instantiateVariableFont
 import uharfbuzz as hb
+from glyphs import extend
 from verify import archive_bytes, packages, require, verify_archive, verify_font, verify_pair, version, revision, tag
 
 vendor = "Rens"
@@ -303,22 +305,8 @@ def sans_details(font, italic):
             edge = end - (round(.17 * (p[start][1] - y)) if italic else 0)
             p[start + 4 + i] = round(edge + (x - edge) * i / 3), y
 
-    def counter(p):
-        outer, inner = p[:-16], p[-16:]
-        def span(contour):
-            xs = [x - (.17 * y if italic else 0) for x, y in contour]
-            return min(xs), max(xs)
-        a, b = span(outer)
-        l, r = span(inner)
-        extra = (b - a - (r - l)) * (1 - 1 / 1.058)
-        for i, (x, y) in enumerate(inner, len(outer)):
-            u = x - (.17 * y if italic else 0)
-            p[i] = x + round(extra * ((u-l) / (r-l) - .5)), y
-
     reshape(font, "f", flat_f)
     sans_dots(font, italic)
-    for name in ("O", "o", "zero"):
-        reshape(font, name, counter)
     if italic:
         widths = font["HVAR"].table.AdvWidthMap.mapping
         for name, offset, delta in (("grave", -28, 44), ("acute", 10, -190)):
@@ -413,19 +401,56 @@ def adjust_pairs(font, serif, italic):
     deltas = []
     pairs = {}
     cmap = font.getBestCmap()
+    relatives = {}
+    for code, name in cmap.items():
+        relatives.setdefault(normalize("NFD", chr(code))[0], set()).add(name)
 
-    def add(first, second, base, heavy=0, small=0):
+    def variants(chars):
+        return sorted(set().union(*(relatives.get(ch, {cmap[ord(ch)]}) for ch in chars)))
+
+    def add(first, second, base, heavy=0, small=0, *, alternate=False):
         fields = {"XAdvance": base}
         if heavy or small:
             fields["XAdvDevice"] = buildVarDevTable(len(store.VarData) << 16 | len(deltas))
             deltas.append([heavy, small][:len(indices)])
-        for a in first:
-            for b in second:
-                pairs[cmap[ord(a)], cmap[ord(b)]] = (buildValue(fields), None)
+        seconds = variants(second)
+        if alternate:
+            seconds = [name + ".ss01" for name in seconds]
+        for a in variants(first):
+            for b in seconds:
+                pairs[a, b] = (buildValue(fields), None)
 
     if not serif:
         add("q", "j", 0, 50)
         add("Pr", "’”", 0, 24)
+        add("y", "y", 0, 16)
+        add("ơớờởỡợ", "vwy’”", 30, 44)
+        add("ơớờởỡợ", "xz", 6, 38 if italic else 16)
+        add("ƠỚỜỞỠỢ", "VW", 0, 24 if italic else 10)
+        add("đ", "ĩ", 16)
+        add("đd", "ì", 0, 22)
+        add("VW", "ì", 0, 54)
+        add("XK", "ì", 0, 40)
+        add("FZ", "ì", 0, 32)
+        add("í", "VWX", 34, 0 if italic else 30)
+        if not italic:
+            add("í", "Z", 0, 38)
+            add("í", "ă", 0, 18)
+            add("Y", "ăà", 0, 68)
+            add("Y", "ăà", 0, 30, alternate=True)
+            add("Y", "òã", 0, 18)
+            add("T", "â", 0, 32)
+            add("T", "ăã", 0, 16)
+        add("ưứừửữự", "vwyĩ’”", 20, 12)
+        add("ƠỚỜỞỠỢƯỨỪỬỮỰ", "TY", 0, 30)
+        add("ơớờởỡợưứừửữự", "Tft", 0, 22)
+        add("ỵ", "j", 20)
+        add("í", "TIY", 42, 32)
+        add("í", "bhikluU", 10, 26)
+        add("í", "ì", 50, 74)
+        add("Tf", "ì", 20, 34)
+        add("Y’”", "ì", 0, 68)
+        add("ƠỚỜỞỠỢƯỨỪỬỮỰIĩl", "ì", 16, 28)
     elif italic:
         add("q", "f", 108, -18)
         add("Q", "f", 169, -54)
@@ -438,6 +463,29 @@ def adjust_pairs(font, serif, italic):
         add("f", "BDEFHIKLMPRTZ", 55, 0, -34)
         add("f", "JNUX", 76, 0, -24)
         add("f", "VWY", 110, 0, -85)
+        add("JNX", "VWY", 16, 10, -14)
+        add("K", "A", 84, -10, -58)
+        add("K", "VWY", 62, 0, -48)
+        add("KR", "BDEFHIKLPR", 0, 35)
+        add("KRk", "MN", 22, 18)
+        add("Kk", "X", 32, 0, -18)
+        add("Q", "J", 12, 68)
+        add("Q", "p", 34, -18)
+        add("Q", "y", 104, -60)
+        add("R", "AX", 56, 0, -24)
+        add("U", "VWY", 26, 0, -16)
+        add("VWY", "U", 30, -6, -16)
+        add("VWY", "VWY", 76, -19, -43)
+        add("VW", "NX", 14, 18, -12)
+        add("V", "bl", 16)
+        add("WY", "bkl", 34, -16)
+        add("k", "A", 58, -8, -20)
+        add("k", "Zz", 16)
+        add("q", "jy", 22)
+        add("t", "JK", 0, 40)
+        add("t", "f", 12)
+        add("Ϗ", "ΑΛ", 36)
+        add("Ϗ", "ΜΝΧΔϏΚ", 20)
     else:
         add("f", "bhk", 83, 40, -16)
         add("q", "j", 67, -44, -22)
@@ -445,6 +493,17 @@ def adjust_pairs(font, serif, italic):
         add("t", "J", 0, 46)
         add("T", "uvwxy", 0, 80)
         add("T", "z", 0, 42)
+        add("CE", "vw", 0, 32)
+        add("C", "y", 0, 26)
+        add("F", "vwxy", 0, 56)
+        add("a", "X", 0, 16)
+        add("f", "BDEFHIKLPRX", 12)
+        add("kz", "T", 0, 42)
+        add("q", "J", 0, 42)
+        add("t", "T", 0, 16)
+        add("vwy", "T", 0, 76)
+        add("vwy", "Z", 0, 34)
+        add("vwy", "vwy", 8, 20)
     store.VarData.append(buildVarData(indices, deltas))
     store.VarDataCount = len(store.VarData)
     gpos = font["GPOS"].table
@@ -493,6 +552,14 @@ def build(path):
         font["STAT"] = stat
         flatten_components(font)
         sync_metrics(font)
+        for record in font["GSUB"].table.FeatureList.FeatureRecord:
+            if record.FeatureTag == "ss03" and record.Feature.FeatureParams is None:
+                params = FeatureParamsStylisticSet()
+                params.Version = 0
+                params.UINameID = font["name"].addName("Alternate ampersand", platforms=((3, 1, 0x409),))
+                record.Feature.FeatureParams = params
+    extend(font, serif, italic)
+    sync_metrics(font)
     adjust_pairs(font, serif, italic)
     font["name"].names = [n for n in font["name"].names if n.platformID != 1]
     for record in font["name"].names:
@@ -510,7 +577,8 @@ def build(path):
     font.flavor = None
     outputs.extend([vf, release / "web" / (stem + ".woff2")])
     verify_pair(vf, outputs[-1])
-    coverage = TTFont(path).getBestCmap().keys()
+    coverage = set(font.getBestCmap())
+    require(TTFont(path).getBestCmap().keys() <= coverage, f"{stem}: lost source characters")
     for weight in range(300, 901, 100):
         location = {"wght": weight}
         if serif:

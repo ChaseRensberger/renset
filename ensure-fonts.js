@@ -8,6 +8,7 @@ const inputs = readdirSync("sources", { recursive: true }).filter((file) =>
 );
 const source = Math.max(
   modified("build.py"),
+  modified("glyphs.py"),
   modified("verify.py"),
   modified("sources/fonts.sha256"),
   modified("requirements.txt"),
