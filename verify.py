@@ -87,6 +87,26 @@ def check_sans_details(font, face, context, italic):
         points, ends = outline.points, outline.contours
         return [points[a+1:b+1] for a, b in zip([-1]+ends, ends)]
 
+    reference = [y for x, y in contours("Ã")[-1]]
+    for char in "ẼĨŨỮỸ":
+        for features in ((None, {"ss02": True}) if char == "Ĩ" else (None,)):
+            tilde = [y for x, y in contours(char, features)[-1]]
+            require(abs(min(tilde)-min(reference)) <= 2 and abs(max(tilde)-max(reference)) <= 2,
+                    f"{context}: {char} tilde height differs from Ã")
+
+    face.set_pixel_sizes(0, 1000)
+    for char in "ơớờởỡợ":
+        horn, = [part for part in contours(char)[2:] if min(y for x, y in part) == 355]
+        face.load_char("o", freetype.FT_LOAD_RENDER | freetype.FT_LOAD_NO_HINTING)
+        slot = face.glyph
+        bitmap = slot.bitmap
+        for x, y in horn[:2]:
+            row = slot.bitmap_top - y - 1
+            col = x - slot.bitmap_left
+            require(0 <= row < bitmap.rows and 0 <= col < bitmap.width and
+                    bitmap._FT_Bitmap.buffer[row*bitmap.pitch+col] > 127,
+                    f"{context}: {char} horn outside bowl")
+
     for char in "ƯỨỪỬỮỰưứừửữự":
         top = 700 if char.isupper() else 500
         parts = contours(char)

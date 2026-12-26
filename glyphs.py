@@ -111,6 +111,8 @@ def vietnamese(ch, gs, pen, width, heavy, italic, base, cmap):
         if letter in "Uu":
             left, right = sorted(px for px, py in pen.points if py == y + 36)[-2:]
             inner = (left+right)/2 - x - 6*italic
+        elif letter == "o" and not italic:
+            inner += 28*(1-heavy)
         p.moveTo((inner+6, -48))
         p.lineTo((inner, 12))
         p.qCurveTo((-13, 20), (16-22*heavy, 54), (-1-22*heavy, 154+19*heavy))
@@ -134,7 +136,8 @@ def vietnamese(ch, gs, pen, width, heavy, italic, base, cmap):
             gs["tildecomb"].draw(bounds)
             l, _, r, _ = bounds.bounds
             scale = min(1, (width-14)/(r-l))
-            copy_outline(gs, "tildecomb", pen, (scale, 0, 0, 1, center-scale*(l+r)/2, 170*cap))
+            lift = 170 + 30*heavy if cap else 0
+            copy_outline(gs, "tildecomb", pen, (scale, 0, 0, 1, center-scale*(l+r)/2, lift))
         elif mark == "\u0303":
             w = 321 + 70*heavy
             fit(gs, "tildecomb", pen, center-w/2, y, w, 99)
