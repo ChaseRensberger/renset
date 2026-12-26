@@ -201,7 +201,10 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
     );
     await dialog.getByRole("tab", { name: "wget" }).click();
     await page.context().grantPermissions(["clipboard-write", "clipboard-read"]);
-    await dialog.getByRole("button", { name: "Copy download command" }).click();
+    await dialog
+      .getByRole("tabpanel", { name: "wget" })
+      .getByRole("button", { name: "Copy download command" })
+      .click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `wget ${url}`);
     await dialog.getByRole("button", { name: "Copy verification command" }).click();
     assert.equal(
