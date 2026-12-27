@@ -272,8 +272,7 @@ def mono_widths():
 def check_mono(font, path):
     widths = mono_widths()
     cmap = font.getBestCmap()
-    missing = {0x27F5, 0x27F6, 0x27F7} if "Nerd" in path.name else set()
-    require(widths.keys() - cmap.keys() == missing, f"{path}: changed base symbol coverage")
+    require(widths.keys() <= cmap.keys(), f"{path}: missing base characters")
     require(font["post"].isFixedPitch, f"{path}: missing fixed pitch flag")
     for code, name in cmap.items():
         original = widths.get(code, 600)
@@ -286,7 +285,7 @@ def check_mono(font, path):
                         f"{path}: U+{code:04X} outside cell or empty")
     if path.suffix == ".ttf":
         face = hb.Font(hb.Face(path.read_bytes()))
-        symbols = "".join(chr(k) for k, width in widths.items() if width == 1200 and k in cmap)
+        symbols = "".join(chr(k) for k, width in widths.items() if width == 1200)
         require(all(advance == 600 for _, advance, _, _ in shape(face, symbols)),
                 f"{path}: shaped symbol outside grid")
         for text in (symbols, "x→x←x⇒x—x…x", "a->b != c === d => e <=> f"):
@@ -294,6 +293,17 @@ def check_mono(font, path):
                 result = shape(face, text, {"calt": enabled})
                 require(sum(item[1] for item in result) == 600 * len(text),
                         f"{path}: shaping changed grid width with calt={enabled}")
+
+
+def check_shared_symbols(font, path, reference, codes):
+    cmap = font.getBestCmap()
+    other = reference.getBestCmap()
+    for code in codes:
+        name, target = cmap[code], other[code]
+        require(font["hmtx"][name] == reference["hmtx"][target] and
+                font["glyf"][name].getCoordinates(font["glyf"]) ==
+                reference["glyf"][target].getCoordinates(reference["glyf"]),
+                f"{path}: U+{code:04X} differs from {reference['name'].getDebugName(6)}")
 
 
 def verify_font(path):
@@ -370,6 +380,13 @@ def verify_pair(desktop, web):
     browser = verify_font(web)
     require(browser.getBestCmap() == font.getBestCmap(), f"{web}: cmap mismatch")
     require(browser["hmtx"].metrics == font["hmtx"].metrics, f"{web}: metric mismatch")
+    if "Mono" in desktop.name:
+        symbols = [code for code, width in mono_widths().items() if width == 1200]
+        check_shared_symbols(browser, web, font, symbols)
+        if "Nerd" in desktop.name:
+            with TTFont(desktop.with_name(desktop.name.replace("MonoNerd", "Mono"))) as base:
+                require(base.getBestCmap().keys() <= font.getBestCmap().keys(), f"{desktop}: missing Mono characters")
+                check_shared_symbols(font, desktop, base, symbols)
     return font
 
 
@@ -394,6 +411,13 @@ def archive_bytes(file):
 
 
 def packages(outputs):
+    for path in outputs:
+        if path.name.startswith("RensetMono-") and path.suffix == ".ttf":
+            style = "Italic" if "Italic" in path.name else "Regular"
+            reference = path.with_name(f"RensetMono-{style}.ttf")
+            if path != reference:
+                with TTFont(path) as font, TTFont(reference) as regular:
+                    check_shared_symbols(font, path, regular, map(ord, "․‥…⋮⋯⋰⋱"))
     sources = Path("sources")
     nerd = sources / "OpenMonoNerd-1.002"
     mono_license = sources / "OpenMono-1.002/OFL.txt"

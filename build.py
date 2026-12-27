@@ -699,15 +699,19 @@ def mono_letters(font, sans):
         font["hmtx"][name] = 600, glyph.xMin
 
 
-def mono_symbols(font, terminal):
+def mono_symbols(font, terminal, regular):
     cmap = terminal.getBestCmap()
+    reference = regular.getBestCmap()
     arrows = dict(zip(map(ord, "⟵⟶⟷"), map(ord, "←→↔")))
     for code, name in font.getBestCmap().items():
         if font["hmtx"][name][0] != 1200:
             continue
-        source = cmap[arrows.get(code, code)]
-        glyph = deepcopy(terminal["glyf"][source])
-        require(not glyph.isComposite() and terminal["hmtx"][source][0] == 600,
+        if chr(code) in "․‥…⋮⋯⋰⋱":
+            donor, source = regular, reference[code]
+        else:
+            donor, source = terminal, cmap[arrows.get(code, code)]
+        glyph = deepcopy(donor["glyf"][source])
+        require(not glyph.isComposite() and donor["hmtx"][source][0] == 600,
                 f"{name}: invalid single-cell source")
         if code in arrows:
             points = glyph.coordinates
@@ -727,9 +731,14 @@ def mono_symbols(font, terminal):
         glyph.recalcBounds(font["glyf"])
         font["glyf"][name] = glyph
         font["hmtx"][name] = 600, glyph.xMin
-        if code not in arrows:
-            terminal["glyf"][source] = deepcopy(glyph)
-            terminal["hmtx"][source] = 600, glyph.xMin
+        if code in arrows:
+            require(name not in terminal["glyf"], f"{name}: unexpected existing long arrow")
+            for table in terminal["cmap"].tables:
+                if table.isUnicode():
+                    table.cmap[code] = name
+        target = cmap[code]
+        terminal["glyf"][target] = deepcopy(glyph)
+        terminal["hmtx"][target] = 600, glyph.xMin
 
 
 def build_mono(path, font, base=None):
@@ -771,7 +780,7 @@ def build_mono(path, font, base=None):
     require(coverage == cmap.keys() and checked["post"].isFixedPitch, f"{ps}: lost coverage or fixed pitch")
     require(all(checked["hmtx"][cmap[c]][0] == 600 for c in range(32, 127)), f"{ps}: ASCII widths")
     if nerd:
-        require(base - coverage == {0x27f5, 0x27f6, 0x27f7}, f"{ps}: unexpected missing symbols")
+        require(base <= coverage, f"{ps}: missing Mono characters")
         require(len(coverage - base) == 10905, f"{ps}: icon coverage")
         require(all(checked["hmtx"][cmap[c]][0] == 600 for c in coverage - base), f"{ps}: icon widths")
     text = "git != 0 -> { Il1 }" + ("\ue0b0\uf09b" if nerd else "")
@@ -798,7 +807,9 @@ for source in sorted((plain / "woff2").glob("*.woff2")):
     partner = nerd / "woff2" / source.name.replace("OpenMono", "OpenMonoNerd")
     mono = TTFont(source, recalcTimestamp=False)
     terminal = TTFont(partner, recalcTimestamp=False)
-    mono_symbols(mono, terminal)
+    reference = "Italic" if "Italic" in source.stem else "Regular"
+    with TTFont(nerd / "woff2" / f"OpenMonoNerd-{reference}.woff2") as regular:
+        mono_symbols(mono, terminal, regular)
     base = build_mono(source, mono)
     build_mono(partner, terminal, base)
 

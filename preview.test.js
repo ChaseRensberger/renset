@@ -118,7 +118,7 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
       await page.evaluate(() => {
         const ctx = document.createElement("canvas").getContext("2d");
         return ["RensetMono", "RensetMonoNerd"].every((name) => {
-          const symbols = "giW0→←⇒—…∞" + (name.endsWith("Nerd") ? "\uf126\ue0b0" : "⟵⟶⟷");
+          const symbols = "giW0→←⇒—․‥…⋮⋯⋰⋱∞⟵⟶⟷" + (name.endsWith("Nerd") ? "\uf126\ue0b0" : "");
           for (const weight of [400, 500, 600, 700]) {
             for (const style of ["normal", "italic"]) {
               ctx.font = `${style} ${weight} 100px ${name}`;
