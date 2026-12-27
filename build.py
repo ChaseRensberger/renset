@@ -699,9 +699,41 @@ def mono_letters(font, sans):
         font["hmtx"][name] = 600, glyph.xMin
 
 
-def build_mono(path, base=None):
+def mono_symbols(font, terminal):
+    cmap = terminal.getBestCmap()
+    arrows = dict(zip(map(ord, "⟵⟶⟷"), map(ord, "←→↔")))
+    for code, name in font.getBestCmap().items():
+        if font["hmtx"][name][0] != 1200:
+            continue
+        source = cmap[arrows.get(code, code)]
+        glyph = deepcopy(terminal["glyf"][source])
+        require(not glyph.isComposite() and terminal["hmtx"][source][0] == 600,
+                f"{name}: invalid single-cell source")
+        if code in arrows:
+            points = glyph.coordinates
+            slant = 0.21 if font["head"].macStyle & 2 else 0
+            for i, (x, y) in enumerate(points):
+                if abs(y - 340) > 100:
+                    left = x - (y - 340) * slant < 300
+                    dy = 48 if y < 340 else -48
+                    points[i] = x + (-48 if left else 48) + round(dy * slant), y + dy
+        if glyph.numberOfContours and (glyph.xMin < 0 or glyph.xMax > 600):
+            width = glyph.xMax - glyph.xMin
+            scale = min(1, 590 / width)
+            for i, (x, y) in enumerate(glyph.coordinates):
+                if code in (0x25EF, 0x2A00):
+                    y = round(340 + (y - 340) * scale)
+                glyph.coordinates[i] = round(300 + (x - glyph.xMin - width / 2) * scale), y
+        glyph.recalcBounds(font["glyf"])
+        font["glyf"][name] = glyph
+        font["hmtx"][name] = 600, glyph.xMin
+        if code not in arrows:
+            terminal["glyf"][source] = deepcopy(glyph)
+            terminal["hmtx"][source] = 600, glyph.xMin
+
+
+def build_mono(path, font, base=None):
     nerd = base is not None
-    font = TTFont(path, recalcTimestamp=False)
     style = path.stem.split("-")[1]
     sans = TTFont(release / "static" / f"RensetSans-{style}.ttf")
     coverage = set(font.getBestCmap())
@@ -763,8 +795,12 @@ for directory in (release, web):
     copytree(nerd / "licenses", directory / "licenses", dirs_exist_ok=True)
     copyfile(nerd / "NERD-FONTS.md", directory / "NERD-FONTS.md")
 for source in sorted((plain / "woff2").glob("*.woff2")):
-    base = build_mono(source)
-    build_mono(nerd / "woff2" / source.name.replace("OpenMono", "OpenMonoNerd"), base)
+    partner = nerd / "woff2" / source.name.replace("OpenMono", "OpenMonoNerd")
+    mono = TTFont(source, recalcTimestamp=False)
+    terminal = TTFont(partner, recalcTimestamp=False)
+    mono_symbols(mono, terminal)
+    base = build_mono(source, mono)
+    build_mono(partner, terminal, base)
 
 for archive, entries in packages(outputs):
     with ZipFile(archive.with_suffix(".tmp"), "w") as bundle:

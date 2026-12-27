@@ -263,6 +263,39 @@ def verify_notices(font, path, family):
                 f"{path}: missing or changed upstream notice (name ID {key})")
 
 
+@cache
+def mono_widths():
+    with TTFont("sources/OpenMono-1.002/woff2/OpenMono-Regular.woff2") as source:
+        return {code: source["hmtx"][name][0] for code, name in source.getBestCmap().items()}
+
+
+def check_mono(font, path):
+    widths = mono_widths()
+    cmap = font.getBestCmap()
+    missing = {0x27F5, 0x27F6, 0x27F7} if "Nerd" in path.name else set()
+    require(widths.keys() - cmap.keys() == missing, f"{path}: changed base symbol coverage")
+    require(font["post"].isFixedPitch, f"{path}: missing fixed pitch flag")
+    for code, name in cmap.items():
+        original = widths.get(code, 600)
+        expected = 600 if original else 0
+        require(font["hmtx"][name][0] == expected, f"{path}: U+{code:04X} expected {expected} advance")
+        if original == 1200:
+            glyph = font["glyf"][name]
+            if code not in (0x2001, 0x2003):
+                require(glyph.numberOfContours and 0 <= glyph.xMin < glyph.xMax <= 600,
+                        f"{path}: U+{code:04X} outside cell or empty")
+    if path.suffix == ".ttf":
+        face = hb.Font(hb.Face(path.read_bytes()))
+        symbols = "".join(chr(k) for k, width in widths.items() if width == 1200 and k in cmap)
+        require(all(advance == 600 for _, advance, _, _ in shape(face, symbols)),
+                f"{path}: shaped symbol outside grid")
+        for text in (symbols, "x→x←x⇒x—x…x", "a->b != c === d => e <=> f"):
+            for enabled in (False, True):
+                result = shape(face, text, {"calt": enabled})
+                require(sum(item[1] for item in result) == 600 * len(text),
+                        f"{path}: shaping changed grid width with calt={enabled}")
+
+
 def verify_font(path):
     result = ots.sanitize(str(path), capture_output=True)
     require(result.returncode == 0, f"{path}: {result.stderr.decode()}")
@@ -309,6 +342,7 @@ def verify_font(path):
                 widths.append(sum(advance for _, advance, _, _ in shape(face, proof)))
             require(widths[0] > widths[-1], f"{path} {weight}: optical sizing")
     if "Mono" in path.name:
+        check_mono(font, path)
         if path.suffix == ".ttf":
             check_spacing(hb.Font(hb.Face(path.read_bytes())), freetype.Face(str(path)), letter_pairs, path, 500)
         hhea = font["hhea"]

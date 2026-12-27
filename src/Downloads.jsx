@@ -106,7 +106,7 @@ function Terminal({ items, downloads, version }) {
           <Command
             key={url}
             label="verification command"
-            text={`echo '${selected.hash}  ${selected.file}' | sha256sum -c -`}
+            text={`echo '${selected.hash}  ${selected.file}' | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi`}
           />
         </div>
       )}

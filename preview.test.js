@@ -32,6 +32,13 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
       .getByRole("button", { name: "Sans" })
       .click();
     assert.equal(await page.locator("h1 text").getAttribute("font-family"), "RensetSans");
+    assert.equal(
+      await page.locator('link[rel="preload"][as="font"][crossorigin]').getAttribute("href"),
+      "/fonts/RensetMono-Regular.woff2",
+    );
+    assert.ok(
+      await page.evaluate(() => [...document.fonts].every((face) => face.display === "swap")),
+    );
     for (const selector of ["body", "header a", "a[download]", "footer a"]) {
       assert.match(
         await page
@@ -111,10 +118,15 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
       await page.evaluate(() => {
         const ctx = document.createElement("canvas").getContext("2d");
         return ["RensetMono", "RensetMonoNerd"].every((name) => {
-          ctx.font = `100px ${name}`;
-          return [...("giW0" + (name.endsWith("Nerd") ? "\uf126\ue0b0" : ""))].every(
-            (c) => Math.abs(ctx.measureText(c).width - 60) < 0.1,
-          );
+          const symbols = "giW0→←⇒—…∞" + (name.endsWith("Nerd") ? "\uf126\ue0b0" : "⟵⟶⟷");
+          for (const weight of [400, 500, 600, 700]) {
+            for (const style of ["normal", "italic"]) {
+              ctx.font = `${style} ${weight} 100px ${name}`;
+              for (const text of [...symbols, "a->b != c => d"])
+                if (Math.abs(ctx.measureText(text).width - 60 * text.length) >= 0.1) return false;
+            }
+          }
+          return true;
         });
       }),
     );
@@ -209,7 +221,7 @@ test("Renset single-page specimen, downloads, typography and reading", async () 
     await dialog.getByRole("button", { name: "Copy verification command" }).click();
     assert.equal(
       await page.evaluate(() => navigator.clipboard.readText()),
-      `echo '${"a".repeat(64)}  RensetMono.zip' | sha256sum -c -`,
+      `echo '${"a".repeat(64)}  RensetMono.zip' | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi`,
     );
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
